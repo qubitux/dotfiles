@@ -1,0 +1,10 @@
+# Local secrets & OAuth credentials
+*secrets*.el
+oauth2-auto.plist
+
+# Generated / machine-local files
+custom.el
+*.elc
+*~
+.#*
+\#*#
