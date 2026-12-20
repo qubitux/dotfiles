@@ -1,0 +1,10 @@
+[user]
+	name = quhongbin
+	email = 87806179+quhongbin@users.noreply.github.com
+
+[init]
+	defaultBranch = main
+
+# 本机专属覆盖配置（如代理、不同机器的 user.name 等），不纳入仓库
+[include]
+	path = ~/.gitconfig.local

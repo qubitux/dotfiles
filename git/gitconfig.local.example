@@ -1,0 +1,9 @@
+# 复制为 ~/.gitconfig.local 按需启用本机专属配置（例如局域网代理或工作身份）：
+#
+# [user]
+# 	name = your-machine-name
+#
+# [https]
+# 	proxy = 192.168.1.2:7897
+# [http]
+# 	proxy = 192.168.1.2:7897

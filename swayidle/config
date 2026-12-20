@@ -1,0 +1,7 @@
+# swayidle 空闲策略配置（同时兼容 Niri 与 Hyprland）
+# 空闲 5 分钟后自动锁屏
+timeout 300 'swaylock -f'
+# 空闲 10 分钟后关闭显示器，恢复活动时重新点亮
+timeout 600 'sh -c "if [ -n \"$NIRI_SOCKET\" ]; then niri msg action power-off-monitors; elif [ -n \"$HYPRLAND_INSTANCE_SIGNATURE\" ]; then hyprctl dispatch dpms off; fi"' resume 'sh -c "if [ -n \"$NIRI_SOCKET\" ]; then niri msg action power-on-monitors; elif [ -n \"$HYPRLAND_INSTANCE_SIGNATURE\" ]; then hyprctl dispatch dpms on; fi"'
+# 系统挂起/休眠前自动锁屏
+before-sleep 'swaylock -f'

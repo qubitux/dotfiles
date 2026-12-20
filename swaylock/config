@@ -1,0 +1,26 @@
+# swaylock 锁屏配置（Catppuccin Mocha 配色，与 waybar 风格保持一致）
+color=1e1e2e
+show-failed-attempts
+ignore-empty-password
+indicator-radius=100
+indicator-thickness=8
+font=JetBrainsMono Nerd Font
+font-size=20
+
+# 圆环与文字颜色
+ring-color=89b4fa
+ring-clear-color=f9e2af
+ring-ver-color=a6e3a1
+ring-wrong-color=f38ba8
+key-hl-color=a6e3a1
+bs-hl-color=f38ba8
+inside-color=181825cc
+inside-clear-color=181825cc
+inside-ver-color=181825cc
+inside-wrong-color=181825cc
+line-color=00000000
+separator-color=00000000
+text-color=cdd6f4
+text-clear-color=f9e2af
+text-ver-color=a6e3a1
+text-wrong-color=f38ba8

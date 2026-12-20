@@ -1,0 +1,15 @@
+# Editor / backup / temp files
+*.swp
+*.swo
+*~
+*.bak
+*.bak.*
+.DS_Store
+
+# Machine-local overrides (never commit secrets or local proxies)
+*.local
+gitconfig.local
+
+# Nix build result symlinks
+result
+result-*

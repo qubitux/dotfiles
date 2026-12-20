@@ -1,0 +1,45 @@
+# --- 颜色（可接合系统配色方案）---
+background-color=#358783
+text-color=#d8dee9
+border-color=#88c0d0
+progress-color=over #a6e3a1ff
+
+# --- 位置与尺寸 ---
+# 屏幕角落：top-left, top-right, bottom-left, bottom-right 等
+anchor=top-right
+# 显示层级：background, bottom, top, overlay
+layer=overlay
+# 通知宽度 (px)
+width=380
+# 最大高度 (px)
+height=150
+# 外边距 (px)
+margin=12
+# 内边距 (px)
+padding=10
+border-size=2
+border-radius=12
+
+# --- 字体与图标 ---
+# Pango 字体格式
+font=Noto Sans 11
+icons=true
+# 图标最大尺寸 (px)
+max-icon-size=48
+# icon-path=/path/to/icons # 自定义图标主题
+
+# --- 行为 ---
+# 默认超时 (ms)，0 为永不超时
+default-timeout=5000
+# 是否忽略发送方指定的超时
+ignore-timeout=false
+# 允许交互（如点击关闭）
+actions=true
+# 同屏最大通知数
+max-visible=5
+# 排序：-time (最新在前), +time (最早在前), -urgency 等
+sort=-time
+# 按应用名分组
+group-by=app-name
+# 解析 Pango 标记
+markup=true

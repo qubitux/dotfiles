@@ -1,0 +1,5 @@
+# Lazygit 个人配置（按需补充）
+gui:
+  nerdFontsVersion: "3"
+git:
+  overrideGpg: false

@@ -1,0 +1,26 @@
+* {
+  font-family: "monospace";
+  font-size: 14px;
+}
+
+window {
+  background-color: rgba(40, 40, 40, 0.9);
+  border: 2px solid #d79921;
+  border-radius: 8px;
+}
+
+#input {
+  background-color: transparent;
+  color: #ebdbb2;
+  padding: 8px;
+}
+
+#entry {
+  padding: 6px 8px;
+  color: #ebdbb2;
+}
+
+#entry:selected {
+  background-color: #d79921;
+  color: #282828;
+}
