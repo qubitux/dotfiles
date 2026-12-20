@@ -9,6 +9,7 @@ cd "$REPO_ROOT"
 declare -A SUBTREES=(
   [niri]="niri|git@github.com:qubitux/niri-config.git|main"
   [nvim]="nvim|git@github.com:qubitux/MyLazyVim.git|main"
+  [doom]="emacs|git@github.com:qubitux/MyEmacs.git|doom"
   [emacs]="emacs|git@github.com:qubitux/MyEmacs.git|main"
   [kitty]="kitty|https://github.com/quhongbin/kitty-config.git|main"
 )
