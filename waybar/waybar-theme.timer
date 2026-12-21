@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodically sync Waybar day/night theme
+PartOf=graphical-session.target
+
+[Timer]
+OnActiveSec=5min
+OnUnitActiveSec=5min
+Unit=waybar-theme.service
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=Sync Waybar day/night theme with gammastep solar period
+ConditionEnvironment=WAYLAND_DISPLAY
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+Environment="PATH=%h/.local/bin:%h/.nix-profile/bin:/usr/local/bin:/usr/bin:/bin"
+ExecStart=/usr/bin/env bash %h/.config/waybar/scripts/theme.sh --sync
+
+[Install]
+WantedBy=graphical-session.target
