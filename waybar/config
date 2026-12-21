@@ -1,64 +1,20 @@
 [
   {
-    "backlight": {
-      "format": "{percent}% {icon}",
-      "format-icons": [
-        "󰃝",
-        "󰃞",
-        "󰃟"
-      ],
-      "on-click": "brightnessctl s 100%",
-      "on-click-right": "brightnessctl s 0",
-      "on-scroll-down": "brightnessctl s 1%-",
-      "on-scroll-up": "brightnessctl s 1%+"
-    },
-    "clock": {
-      "format": "󰥔  {:%H:%M}",
-      "format-alt": "󰃭  {:%Y-%m-%d %A}",
-      "tooltip-format": "<tt>{calendar}</tt>"
-    },
-    "custom/apps": {
-      "format": "󰀻",
-      "on-click": "wofi --show drun",
-      "tooltip": "Application Launcher"
-    },
-    "custom/bluetooth": {
-      "exec": "~/.config/waybar/scripts/bluetooth.sh",
-      "format": "{}",
-      "interval": 15,
-      "on-click": "~/.config/waybar/scripts/bluetooth.sh --toggle",
-      "on-click-right": "blueman-manager",
-      "return-type": "json"
-    },
-    "custom/power": {
-      "format": "⏻",
-      "on-click": "~/.config/waybar/scripts/power.sh",
-      "tooltip": "Power Menu"
-    },
-    "custom/usb": {
-      "exec": "~/.config/waybar/scripts/usb.sh",
-      "format": "{}",
-      "interval": 10,
-      "on-click": "~/.config/waybar/scripts/usb.sh --menu",
-      "return-type": "json"
-    },
-    "height": 36,
     "layer": "top",
+    "position": "top",
+    "height": 36,
+    "spacing": 6,
+    "margin-top": 6,
     "margin-left": 8,
     "margin-right": 8,
-    "margin-top": 6,
-    "memory": {
-      "format": "󰍛  {used:0.1f}/{total:0.1f} GiB",
-      "interval": 5,
-      "tooltip-format": "Momery Usage {percentage}%"
-    },
-    "modules-center": [
-      "clock",
-      "mpris"
-    ],
+    "reload_style_on_change": true,
     "modules-left": [
       "custom/apps",
       "custom/bluetooth"
+    ],
+    "modules-center": [
+      "clock",
+      "mpris"
     ],
     "modules-right": [
       "backlight",
@@ -66,57 +22,148 @@
       "network",
       "memory",
       "pulseaudio",
+      "custom/theme",
       "custom/power"
     ],
+    "custom/apps": {
+      "format": "󰀻",
+      "tooltip": true,
+      "tooltip-format": "Application Launcher",
+      "on-click": "~/.config/waybar/scripts/launcher.sh"
+    },
+    "custom/bluetooth": {
+      "exec": "~/.config/waybar/scripts/bluetooth.sh",
+      "return-type": "json",
+      "interval": 15,
+      "format": "{}",
+      "on-click": "~/.config/waybar/scripts/bluetooth.sh --toggle",
+      "on-click-right": "blueman-manager"
+    },
+    "custom/usb": {
+      "exec": "~/.config/waybar/scripts/usb.sh",
+      "return-type": "json",
+      "interval": 10,
+      "format": "{}",
+      "on-click": "~/.config/waybar/scripts/usb.sh --menu"
+    },
+    "network": {
+      "format-wifi": "󰤨  {essid} ({signalStrength}%)",
+      "format-ethernet": "󰈀  Wired",
+      "format-disconnected": "󰤭  Disconnected",
+      "tooltip-format": "{ifname}: {ipaddr}/{cidr}",
+      "tooltip-format-wifi": "Wi-Fi: {essid} ({signalStrength}%)\nInterface: {ifname}\nIP: {ipaddr}/{cidr}",
+      "tooltip-format-ethernet": "Ethernet: {ifname}\nIP: {ipaddr}/{cidr}",
+      "tooltip-format-disconnected": "Network: Disconnected",
+      "on-click": "nm-connection-editor"
+    },
+    "memory": {
+      "interval": 5,
+      "format": "󰍛  {used:0.1f}/{total:0.1f} GiB",
+      "tooltip-format": "Memory Usage: {percentage}% ({used:0.1f}/{total:0.1f} GiB)"
+    },
     "mpris": {
-      "artist-len": 20,
-      "dynamic-order": [
-        "title",
-        "artist"
-      ],
-      "dynamic-separator": " - ",
       "format": "{player_icon} {dynamic}",
       "format-paused": "{status_icon} <i>{dynamic}</i>",
-      "on-click": "playerctl play-pause",
-      "on-scroll-down": "playerctl volume 0.05-",
-      "on-scroll-up": "playerctl volume 0.05+",
       "player-icons": {
         "default": "▶",
-        "firefox": "",
-        "spotify": ""
+        "spotify": "",
+        "firefox": ""
       },
       "status-icons": {
         "paused": "⏸",
         "playing": "▶"
       },
+      "dynamic-order": [
+        "title",
+        "artist"
+      ],
+      "dynamic-separator": " - ",
       "title-len": 30,
-      "tooltip-format": "{player} ({status})\n{title}\n{artist}\n{album}"
+      "artist-len": 20,
+      "tooltip-format": "{player} ({status})\n{title}\n{artist}\n{album}",
+      "on-click": "playerctl play-pause",
+      "on-scroll-up": "playerctl volume 0.05+",
+      "on-scroll-down": "playerctl volume 0.05-"
     },
-    "network": {
-      "format-disconnected": "󰤭  Inactivated",
-      "format-ethernet": "󰈀  Wire Connetion",
-      "format-wifi": "󰤨  {essid} ({signalStrength}%)",
-      "on-click": "nm-connection-editor",
-      "tooltip-format": "eth {ifname}"
+    "clock": {
+      "interval": 1,
+      "format": "󰥔  {:%m-%d %a %H:%M}",
+      "format-alt": "󰃭  {:%Y-%m-%d %A %H:%M:%S}",
+      "tooltip-format": "{calendar}",
+      "calendar": {
+        "mode": "month",
+        "mode-mon-col": 3,
+        "weeks-pos": "",
+        "on-scroll": 1,
+        "first-day-of-week": 1,
+        "format": {
+          "months": "<span color='#7287fd'><b>{}</b></span>",
+          "days": "{}",
+          "weeks": "<span color='#179299'><b>W{}</b></span>",
+          "weekdays": "<span color='#df8e1d'><b>{}</b></span>",
+          "today": "<span color='#e64553'><b><u>{}</u></b></span>"
+        }
+      },
+      "actions": {
+        "on-click-right": "mode",
+        "on-scroll-up": "shift_up",
+        "on-scroll-down": "shift_down",
+        "on-click-middle": "shift_reset"
+      }
     },
-    "position": "top",
     "pulseaudio": {
       "format": "{icon}  {volume}%",
+      "format-muted": "󰝟  Muted",
       "format-icons": {
+        "headphone": "󰋋",
         "default": [
           "󰕿",
           "󰖀",
           "󰕾"
-        ],
-        "headphone": "󰋋"
+        ]
       },
-      "format-muted": "󰝟  Muted",
-      "on-click": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
-      "on-scroll-down": "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 1%-",
-      "on-scroll-up": "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 1%+",
       "scroll-step": 5,
-      "tooltip": true
+      "on-click": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
+      "on-scroll-up": "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 1%+",
+      "on-scroll-down": "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 1%-",
+      "tooltip": true,
+      "tooltip-format": "{desc} ({volume}%)"
     },
-    "spacing": 6
+    "custom/theme": {
+      "exec": "~/.config/waybar/scripts/theme.sh --status",
+      "return-type": "json",
+      "interval": 60,
+      "signal": 8,
+      "format": "{}",
+      "on-click": "~/.config/waybar/scripts/theme.sh --toggle",
+      "on-click-right": "~/.config/waybar/scripts/theme.sh --auto"
+    },
+    "custom/power": {
+      "format": "⏻",
+      "tooltip": true,
+      "tooltip-format": "Power Menu",
+      "menu": "on-click",
+      "menu-file": "$HOME/.config/waybar/power_menu.xml",
+      "menu-actions": {
+        "suspend": "systemctl suspend",
+        "lock": "swaylock -f",
+        "logout": "niri msg action quit --skip-confirmation || loginctl terminate-user $USER",
+        "reboot": "systemctl reboot",
+        "shutdown": "systemctl poweroff"
+      }
+    },
+    "backlight": {
+      "format": "{percent}% {icon}",
+      "format-icons": [
+        "󰃝",
+        "󰃞",
+        "󰃟"
+      ],
+      "tooltip-format": "Brightness: {percent}%",
+      "on-scroll-up": "brightnessctl s 1%+",
+      "on-scroll-down": "brightnessctl s 1%-",
+      "on-click": "brightnessctl s 100%",
+      "on-click-right": "brightnessctl s 0"
+    }
   }
 ]

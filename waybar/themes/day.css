@@ -1,0 +1,29 @@
+/* Catppuccin Latte（白天浅色半透明毛玻璃主题） */
+@define-color bar-bg          rgba(239, 241, 245, 0.88);
+@define-color bar-border      rgba(114, 135, 253, 0.28);
+@define-color text            #4c4f69;
+@define-color subtext         #6c6f85;
+@define-color hover-bg        rgba(76, 79, 105, 0.10);
+
+@define-color tooltip-bg      rgba(239, 241, 245, 0.96);
+@define-color tooltip-border  rgba(30, 102, 245, 0.42);
+
+@define-color accent-blue     #1e66f5;
+@define-color accent-green    #40a02b;
+@define-color accent-yellow   #df8e1d;
+@define-color accent-sky      #209fb5;
+@define-color accent-mauve    #8839ef;
+@define-color accent-pink     #c83e8c;
+@define-color accent-teal     #179299;
+@define-color accent-red      #d20f39;
+@define-color accent-lavender #7287fd;
+
+/* Wofi 下拉菜单（柔和浅色半透明毛玻璃，无刺眼纯色块） */
+@define-color menu-bg              rgba(239, 241, 245, 0.90);
+@define-color menu-surface         rgba(220, 224, 232, 0.55);
+@define-color menu-border          rgba(114, 135, 253, 0.24);
+@define-color menu-text            #4c4f69;
+@define-color menu-subtext         #7c7f93;
+@define-color menu-selected-bg     rgba(114, 135, 253, 0.16);
+@define-color menu-selected-border rgba(114, 135, 253, 0.34);
+@define-color menu-selected-text   #3b4261;

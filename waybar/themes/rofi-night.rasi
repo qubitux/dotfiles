@@ -1,0 +1,13 @@
+/* Catppuccin Mocha（夜晚柔和深色半透明毛玻璃） */
+* {
+    menu-bg:              #181825e6;
+    menu-surface:         #3132448c;
+    menu-border:          #b4befe2e;
+    menu-text:            #cdd6f4ff;
+    menu-subtext:         #9399b2ff;
+    menu-accent:          #89b4faff;
+    menu-selected-bg:     #89b4fa2e;
+    menu-selected-border: #89b4fa4d;
+    menu-selected-text:   #e6edf9ff;
+    menu-scrollbar:       #b4befe47;
+}

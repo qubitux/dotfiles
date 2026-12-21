@@ -1,9 +1,0 @@
-show=drun
-prompt=Search...
-width=600
-height=400
-location=center
-allow_images=true
-allow_markup=true
-no_actions=true
-term=kitty

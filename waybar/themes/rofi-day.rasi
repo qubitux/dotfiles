@@ -1,0 +1,13 @@
+/* Catppuccin Latte（白天柔和浅色半透明毛玻璃） */
+* {
+    menu-bg:              #eff1f5e6;
+    menu-surface:         #dce0e88c;
+    menu-border:          #7287fd3d;
+    menu-text:            #4c4f69ff;
+    menu-subtext:         #7c7f93ff;
+    menu-accent:          #7287fdff;
+    menu-selected-bg:     #7287fd29;
+    menu-selected-border: #7287fd57;
+    menu-selected-text:   #3b4261ff;
+    menu-scrollbar:       #7287fd52;
+}

@@ -1,0 +1,113 @@
+configuration {
+    modi: "drun";
+    show-icons: true;
+    font: "JetBrainsMono Nerd Font 12";
+    drun-display-format: "{name}";
+    click-to-exit: true;
+    hover-select: true;
+    scroll-method: 0;
+    me-select-entry: "";
+    me-accept-entry: "MousePrimary";
+    me-accept-custom: "Control+MousePrimary";
+    display-drun: "󰀻";
+}
+
+@import "~/.local/state/waybar/rofi-theme.rasi"
+
+* {
+    background-color: transparent;
+    text-color: @menu-text;
+    margin: 0px;
+    padding: 0px;
+    spacing: 0px;
+}
+
+window {
+    location: northwest;
+    anchor: northwest;
+    x-offset: 14px;
+    y-offset: 10px;
+    width: 360px;
+    background-color: @menu-bg;
+    border: 1px;
+    border-color: @menu-border;
+    border-radius: 14px;
+    padding: 10px;
+}
+
+mainbox {
+    spacing: 10px;
+    children: [ inputbar, listview ];
+}
+
+inputbar {
+    padding: 8px 12px;
+    spacing: 10px;
+    border: 1px;
+    border-color: @menu-border;
+    border-radius: 10px;
+    background-color: @menu-surface;
+    children: [ prompt, entry ];
+}
+
+prompt {
+    text-color: @menu-accent;
+    vertical-align: 0.5;
+}
+
+entry {
+    placeholder: "Search apps...";
+    placeholder-color: @menu-subtext;
+    text-color: @menu-text;
+    vertical-align: 0.5;
+}
+
+listview {
+    columns: 1;
+    lines: 10;
+    fixed-height: true;
+    dynamic: false;
+    cycle: false;
+    scrollbar: true;
+    spacing: 4px;
+}
+
+scrollbar {
+    width: 4px;
+    handle-width: 4px;
+    handle-color: @menu-scrollbar;
+    padding: 0px 0px 0px 6px;
+}
+
+element {
+    padding: 8px 10px;
+    spacing: 10px;
+    border: 1px;
+    border-color: transparent;
+    border-radius: 9px;
+    background-color: transparent;
+    text-color: @menu-text;
+}
+
+element normal.normal,
+element alternate.normal {
+    background-color: transparent;
+    text-color: @menu-text;
+}
+
+element selected.normal,
+element selected.active {
+    background-color: @menu-selected-bg;
+    border-color: @menu-selected-border;
+    text-color: @menu-selected-text;
+}
+
+element-icon {
+    size: 20px;
+    vertical-align: 0.5;
+}
+
+element-text {
+    text-color: inherit;
+    vertical-align: 0.5;
+}
