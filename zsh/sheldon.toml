@@ -1,0 +1,23 @@
+# Sheldon 声明式 Zsh 插件配置（由 dotfiles/zsh 模块管理，部署至 ~/.config/sheldon/plugins.toml）
+# 首次启动或新增插件时，Sheldon 会自动拉取并缓存；手动更新全部插件可执行：
+#   sheldon lock --update
+
+shell = "zsh"
+
+# 1. 扩展 Zsh 补全规则（必须在 compinit 之前加入 fpath）
+[plugins.zsh-completions]
+github = "zsh-users/zsh-completions"
+
+# 2. 初始化补全系统
+[plugins.compinit]
+inline = """
+autoload -Uz compinit && compinit
+"""
+
+# 3. 历史命令自动建议
+[plugins.zsh-autosuggestions]
+github = "zsh-users/zsh-autosuggestions"
+
+# 4. 实时语法高亮（必须放在插件列表末尾）
+[plugins.zsh-syntax-highlighting]
+github = "zsh-users/zsh-syntax-highlighting"
