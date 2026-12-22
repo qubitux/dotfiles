@@ -14,6 +14,7 @@
 | `doom` | `doom/` | `~/.config/doom` | Doom Emacs 配置（`git subtree`，默认） |
 | `emacs` | `emacs/{init.el,lisp,snippets}` | `~/.emacs.d/*` | 原生 Emacs 配置（`git subtree`，与 `doom` 互斥） |
 | `kitty` | `kitty/{kitty.conf,Gruvbox Dark Soft.conf}` | `~/.config/kitty/*` | Kitty 终端与主题（`git subtree`） |
+| `wezterm` | `wezterm/wezterm.lua` | `~/.wezterm.lua` | WezTerm 终端配置（由 chezmoi 引用，不走 `apply.sh`） |
 | `niri` | `niri/niri/{config.kdl,dms}` | `~/.config/niri/*` | Niri 合成器配置（`git subtree`） |
 | `hypr` | `hypr/hyprland.conf` | `~/.config/hypr/hyprland.conf` | Hyprland 配置 |
 | `waybar` | `waybar/{config,style.css,power_menu.xml,themes,scripts,rofi,fuzzel}` | `~/.config/waybar/*`, `~/.config/rofi/config.rasi`, `~/.config/fuzzel/fuzzel.ini` | Waybar 状态栏、昼夜主题及配套启动器（执行 `waybar` 自动应用全部） |
@@ -47,6 +48,19 @@
 
 # 取消软链接（仅移除指向本仓库的软链）
 ./apply.sh unlink zsh tmux
+```
+
+### WezTerm（chezmoi 管理）
+
+`wezterm/wezterm.lua` 不加入 `apply.sh`，而是让 chezmoi 源目录中的 `dot_wezterm.lua` 软链引用本仓库文件，再由 `chezmoi apply` 同步到 `~/.wezterm.lua`（避免 `apply.sh` 与 chezmoi 同时接管同一目标互相覆盖）：
+
+```bash
+# 在仓库根目录执行一次：让 chezmoi 源目录条目引用本仓库的 wezterm 配置
+mkdir -p "$(chezmoi source-path)"
+ln -sfn "$(pwd)/wezterm/wezterm.lua" "$(chezmoi source-path)/dot_wezterm.lua"
+
+# 修改 wezterm/wezterm.lua 后同步到 ~/.wezterm.lua
+chezmoi apply ~/.wezterm.lua
 ```
 
 ### 可选步骤
