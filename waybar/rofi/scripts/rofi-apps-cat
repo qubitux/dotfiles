@@ -1,0 +1,30 @@
+#!/usr/bin/env sh
+# Cross-platform launcher wrapper for rofi-apps-cat.lua.
+# Preserves argv[0] (including cat-<id> symlink names) and picks the first
+# available Lua 5.4 / Lua interpreter with luafilesystem (lfs).
+set -eu
+
+export ROFI_CAT_PROG="$0"
+
+SELF="$0"
+while [ -L "$SELF" ]; do
+    TARGET="$(readlink "$SELF")"
+    case "$TARGET" in
+        /*) SELF="$TARGET" ;;
+        *)  SELF="$(dirname "$SELF")/$TARGET" ;;
+    esac
+done
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd)"
+LUA_SCRIPT="$SCRIPT_DIR/rofi-apps-cat.lua"
+export ROFI_CAT_WRAPPER="$SCRIPT_DIR/rofi-apps-cat"
+
+for bin in rofi-lua lua5.4 lua54 lua; do
+    if command -v "$bin" >/dev/null 2>&1; then
+        if "$bin" -e 'require("lfs")' >/dev/null 2>&1; then
+            exec "$bin" "$LUA_SCRIPT" "$@"
+        fi
+    fi
+done
+
+echo "rofi-apps-cat: requires Lua 5.4 with luafilesystem (lfs)" >&2
+exit 1

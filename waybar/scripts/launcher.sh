@@ -16,4 +16,17 @@ if pgrep -x fuzzel >/dev/null 2>&1; then
     pkill -x fuzzel 2>/dev/null || true
 fi
 
+CAT_SCRIPT="${XDG_CONFIG_HOME:-$HOME/.config}/rofi/scripts/rofi-apps-cat"
+LAUNCHER_THEME="${XDG_CONFIG_HOME:-$HOME/.config}/rofi/launcher.rasi"
+
+if [[ -x "$CAT_SCRIPT" && -f "$LAUNCHER_THEME" ]]; then
+    if mapfile -t rofi_cfg < <("$CAT_SCRIPT" --modes) && [[ "${#rofi_cfg[@]}" -ge 2 ]]; then
+        exec rofi \
+            -theme "$LAUNCHER_THEME" \
+            -display-drun "${rofi_cfg[0]}" \
+            -modes "${rofi_cfg[1]}" \
+            -show drun
+    fi
+fi
+
 exec rofi -show drun

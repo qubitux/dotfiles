@@ -1,0 +1,48 @@
+@import "config.rasi"
+
+window {
+    width: 490px;
+}
+
+mainbox {
+    orientation: horizontal;
+    spacing: 10px;
+    children: [ mode-switcher, rightbox ];
+}
+
+mode-switcher {
+    orientation: vertical;
+    expand: false;
+    width: 104px;
+    spacing: 4px;
+    padding: 6px;
+    border: 1px;
+    border-color: @menu-border;
+    border-radius: 10px;
+    background-color: @menu-surface;
+}
+
+button {
+    expand: false;
+    padding: 8px 10px;
+    border: 1px;
+    border-color: transparent;
+    border-radius: 8px;
+    background-color: transparent;
+    text-color: @menu-subtext;
+    horizontal-align: 0.0;
+    vertical-align: 0.5;
+    cursor: pointer;
+}
+
+button selected {
+    background-color: @menu-selected-bg;
+    border-color: @menu-selected-border;
+    text-color: @menu-selected-text;
+}
+
+rightbox {
+    orientation: vertical;
+    spacing: 10px;
+    children: [ inputbar, listview ];
+}
