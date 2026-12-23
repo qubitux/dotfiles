@@ -1,29 +1,41 @@
-/* Catppuccin Latte（白天浅色半透明毛玻璃主题） */
-@define-color bar-bg          rgba(239, 241, 245, 0.88);
-@define-color bar-border      rgba(114, 135, 253, 0.28);
-@define-color text            #4c4f69;
-@define-color subtext         #6c6f85;
-@define-color hover-bg        rgba(76, 79, 105, 0.10);
+/* Catppuccin Latte（白天晨雾琉璃半透明渐变主题） */
+@define-color bar-bg              rgba(232, 238, 250, 0.72);
+@define-color bar-bg-start        rgba(214, 230, 255, 0.72);
+@define-color bar-bg-mid          rgba(244, 242, 252, 0.68);
+@define-color bar-bg-end          rgba(235, 224, 255, 0.72);
+@define-color bar-border          rgba(114, 135, 253, 0.34);
+@define-color bar-highlight       rgba(255, 255, 255, 0.68);
+@define-color bar-shadow          rgba(76, 79, 105, 0.14);
 
-@define-color tooltip-bg      rgba(239, 241, 245, 0.96);
-@define-color tooltip-border  rgba(30, 102, 245, 0.42);
+@define-color panel-bg-start      rgba(220, 234, 255, 0.82);
+@define-color panel-bg-mid        rgba(245, 243, 252, 0.78);
+@define-color panel-bg-end        rgba(238, 228, 255, 0.82);
+@define-color panel-card-bg       rgba(255, 255, 255, 0.42);
+@define-color panel-card-border   rgba(114, 135, 253, 0.24);
 
-@define-color accent-blue     #1e66f5;
-@define-color accent-green    #40a02b;
-@define-color accent-yellow   #df8e1d;
-@define-color accent-sky      #209fb5;
-@define-color accent-mauve    #8839ef;
-@define-color accent-pink     #c83e8c;
-@define-color accent-teal     #179299;
-@define-color accent-red      #d20f39;
-@define-color accent-lavender #7287fd;
+@define-color text                #3b3e57;
+@define-color subtext             #666980;
+@define-color hover-bg            rgba(114, 135, 253, 0.14);
 
-/* Wofi 下拉菜单（柔和浅色半透明毛玻璃，无刺眼纯色块） */
-@define-color menu-bg              rgba(239, 241, 245, 0.90);
-@define-color menu-surface         rgba(220, 224, 232, 0.55);
-@define-color menu-border          rgba(114, 135, 253, 0.24);
-@define-color menu-text            #4c4f69;
-@define-color menu-subtext         #7c7f93;
-@define-color menu-selected-bg     rgba(114, 135, 253, 0.16);
-@define-color menu-selected-border rgba(114, 135, 253, 0.34);
-@define-color menu-selected-text   #3b4261;
+@define-color tooltip-bg          rgba(238, 242, 252, 0.88);
+@define-color tooltip-border      rgba(114, 135, 253, 0.40);
+
+@define-color accent-blue         #1e66f5;
+@define-color accent-green        #40a02b;
+@define-color accent-yellow       #df8e1d;
+@define-color accent-sky          #04a5e5;
+@define-color accent-mauve        #8839ef;
+@define-color accent-pink         #d63384;
+@define-color accent-teal         #179299;
+@define-color accent-red          #d20f39;
+@define-color accent-lavender     #7287fd;
+
+/* 弹出菜单与选中态（与顶栏同源半透明渐变毛玻璃） */
+@define-color menu-bg              rgba(236, 240, 252, 0.84);
+@define-color menu-surface         rgba(220, 226, 242, 0.55);
+@define-color menu-border          rgba(114, 135, 253, 0.30);
+@define-color menu-text            #3b3e57;
+@define-color menu-subtext         #6c6f85;
+@define-color menu-selected-bg     rgba(114, 135, 253, 0.20);
+@define-color menu-selected-border rgba(114, 135, 253, 0.42);
+@define-color menu-selected-text   #1e2340;

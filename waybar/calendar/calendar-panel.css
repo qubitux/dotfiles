@@ -1,0 +1,290 @@
+/* 日历与多媒体控制中心样式（自动拼接 ~/.local/state/waybar/theme.css 的昼夜色标） */
+
+window.calendar-panel-window {
+    background-color: transparent;
+}
+
+.panel-card {
+    background-color: transparent;
+    background-image: linear-gradient(
+        135deg,
+        @panel-bg-start 0%,
+        @panel-bg-mid 50%,
+        @panel-bg-end 100%
+    );
+    color: @text;
+    border: 1px solid @bar-border;
+    border-radius: 14px;
+    box-shadow: inset 0 1px 0 0 @bar-highlight, 0 10px 28px @bar-shadow;
+    padding: 14px 16px;
+    margin: 0px 8px 10px 8px;
+    font-family: "JetBrainsMono Nerd Font", "Noto Sans CJK SC", sans-serif;
+}
+
+/* ---- 日历头部 ---- */
+.cal-header-title {
+    color: @text;
+    font-size: 15px;
+    font-weight: bold;
+}
+
+.cal-header-subtitle {
+    color: @accent-teal;
+    font-size: 12px;
+    margin-top: 2px;
+    margin-bottom: 6px;
+}
+
+.cal-nav-btn,
+.cal-today-btn {
+    background-color: @panel-card-bg;
+    color: @text;
+    border: 1px solid @panel-card-border;
+    border-radius: 8px;
+    padding: 4px 10px;
+    min-height: 0;
+    min-width: 0;
+    box-shadow: none;
+    background-image: none;
+}
+
+.cal-nav-btn:hover,
+.cal-today-btn:hover {
+    background-color: @menu-selected-bg;
+    border-color: @menu-selected-border;
+    color: @menu-selected-text;
+}
+
+.cal-today-btn {
+    font-size: 11px;
+    padding: 4px 9px;
+}
+
+/* ---- 星期表头 ---- */
+.cal-weekday {
+    color: @subtext;
+    font-size: 11px;
+    font-weight: bold;
+    padding: 4px 0;
+}
+
+.cal-weekday-weekend {
+    color: @accent-pink;
+}
+
+/* ---- 日期格 ---- */
+.cal-cell {
+    background-color: transparent;
+    background-image: none;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    padding: 4px 2px;
+    min-width: 46px;
+    min-height: 42px;
+    box-shadow: none;
+}
+
+.cal-cell:hover {
+    background-color: @hover-bg;
+    border-color: @panel-card-border;
+}
+
+.cal-cell-other {
+    opacity: 0.36;
+}
+
+.cal-cell-selected {
+    background-color: @menu-selected-bg;
+    border-color: @menu-selected-border;
+}
+
+.cal-cell-today {
+    background-color: @menu-selected-bg;
+    border: 1px solid @accent-blue;
+}
+
+.cal-day-num {
+    color: @text;
+    font-size: 13px;
+    font-weight: bold;
+}
+
+.cal-day-weekend {
+    color: @accent-pink;
+}
+
+.cal-day-today-num {
+    color: @accent-blue;
+}
+
+.cal-sub-lunar {
+    color: @subtext;
+    font-size: 10px;
+}
+
+.cal-sub-term {
+    color: @accent-teal;
+    font-size: 10px;
+    font-weight: bold;
+}
+
+.cal-sub-holiday {
+    color: @accent-red;
+    font-size: 10px;
+    font-weight: bold;
+}
+
+/* ---- 分隔线 ---- */
+.panel-sep {
+    background-color: @panel-card-border;
+    min-height: 1px;
+    margin: 10px 2px;
+}
+
+/* ---- 多媒体状态卡片 ---- */
+.media-card {
+    background-color: @panel-card-bg;
+    border: 1px solid @panel-card-border;
+    border-radius: 11px;
+    padding: 10px 12px;
+}
+
+.media-player-badge {
+    color: @accent-mauve;
+    font-size: 11px;
+    font-weight: bold;
+}
+
+.media-status-playing {
+    color: @accent-green;
+    font-size: 11px;
+}
+
+.media-status-paused {
+    color: @accent-yellow;
+    font-size: 11px;
+}
+
+.media-switch-btn {
+    background-color: transparent;
+    background-image: none;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: @subtext;
+    padding: 1px 6px;
+    font-size: 11px;
+    min-height: 0;
+    min-width: 0;
+    box-shadow: none;
+}
+
+.media-switch-btn:hover {
+    background-color: @hover-bg;
+    color: @text;
+}
+
+.media-art-fallback {
+    background-color: @menu-surface;
+    border: 1px solid @panel-card-border;
+    border-radius: 9px;
+    color: @accent-mauve;
+    font-size: 22px;
+    min-width: 52px;
+    min-height: 52px;
+}
+
+.media-title {
+    color: @text;
+    font-size: 13px;
+    font-weight: bold;
+}
+
+.media-artist {
+    color: @subtext;
+    font-size: 11px;
+}
+
+.media-empty {
+    color: @subtext;
+    font-size: 12px;
+    padding: 6px 0;
+}
+
+.media-time {
+    color: @subtext;
+    font-size: 10px;
+}
+
+progressbar.media-progress trough {
+    background-color: @menu-surface;
+    border-radius: 4px;
+    min-height: 4px;
+    border: none;
+}
+
+progressbar.media-progress progress {
+    background-color: @accent-mauve;
+    border-radius: 4px;
+    min-height: 4px;
+}
+
+.media-ctrl-btn {
+    background-color: transparent;
+    background-image: none;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    color: @text;
+    font-size: 15px;
+    padding: 4px 12px;
+    min-height: 0;
+    min-width: 0;
+    box-shadow: none;
+}
+
+.media-ctrl-btn:hover {
+    background-color: @menu-selected-bg;
+    border-color: @menu-selected-border;
+    color: @menu-selected-text;
+}
+
+.media-ctrl-play {
+    background-color: @menu-selected-bg;
+    border-color: @menu-selected-border;
+    color: @accent-blue;
+}
+
+/* ---- 日历右键上下文菜单（与 Waybar 菜单同源配色） ---- */
+menu {
+    background-color: transparent;
+    background-image: linear-gradient(
+        135deg,
+        @panel-bg-start 0%,
+        @panel-bg-mid 50%,
+        @panel-bg-end 100%
+    );
+    color: @menu-text;
+    border: 1px solid @menu-border;
+    border-radius: 12px;
+    box-shadow: inset 0 1px 0 0 @bar-highlight, 0 6px 18px @bar-shadow;
+    padding: 6px;
+}
+
+menu menuitem {
+    padding: 7px 14px;
+    margin: 2px 0;
+    border-radius: 8px;
+    color: @menu-text;
+    font-family: "JetBrainsMono Nerd Font", "Noto Sans CJK SC", sans-serif;
+    font-size: 13px;
+}
+
+menu menuitem:hover {
+    background-color: @menu-selected-bg;
+    color: @menu-selected-text;
+}
+
+menu separator {
+    background-color: @menu-border;
+    min-height: 1px;
+    margin: 4px 8px;
+}

@@ -122,12 +122,17 @@ apply_theme() {
     fi
 
     if [[ "$notify" == "1" ]] && command -v pkill >/dev/null 2>&1; then
-        if [[ "$changed" == "1" ]]; then
-            # 主动向 Waybar 发送 SIGUSR2 实时重载 CSS 与配置（不依赖 inotify，同时同步刷新图标）
-            pkill -SIGUSR2 -x waybar 2>/dev/null || true
+        local autohide_on=0
+        if [[ -f "$STATE_DIR/autohide-enabled" ]] && [[ "$(cat "$STATE_DIR/autohide-enabled" 2>/dev/null || true)" == "1" ]]; then
+            autohide_on=1
+        fi
+
+        if [[ "$changed" == "1" && "$autohide_on" == "0" ]]; then
+            # 主动向 Waybar 发送 SIGUSR2 实时重载 CSS 与配置（自动隐藏态依赖 reload_style_on_change 静默重载，避免触发 SIGUSR2=hide）
+            pkill -SIGUSR2 -x '.waybar-wrapped' 2>/dev/null || pkill -SIGUSR2 -x waybar 2>/dev/null || true
         else
-            # 样式未变但状态文字可能变化（如手动→自动），仅刷新 custom/theme 图标
-            pkill -RTMIN+8 -x waybar 2>/dev/null || true
+            # 刷新 custom/theme 图标
+            pkill -RTMIN+8 -x '.waybar-wrapped' 2>/dev/null || pkill -RTMIN+8 -x waybar 2>/dev/null || true
         fi
     fi
 

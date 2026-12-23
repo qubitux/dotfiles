@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <object class="GtkMenu" id="menu">
+    <child>
+      <object class="GtkMenuItem" id="autohide-on">
+        <property name="label">󰄱  Auto-Hide Bar (Top Hover)</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkMenuItem" id="autohide-off">
+        <property name="label">󰄲  Always Show Bar  [Active]</property>
+        <property name="sensitive">False</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkSeparatorMenuItem" id="delimiter1"/>
+    </child>
+    <child>
+      <object class="GtkMenuItem" id="toggle-theme">
+        <property name="label">󰔎  Toggle Day / Night Theme</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkMenuItem" id="reload">
+        <property name="label">󰑓  Reload Waybar</property>
+      </object>
+    </child>
+  </object>
+</interface>

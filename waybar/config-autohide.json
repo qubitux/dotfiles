@@ -1,0 +1,198 @@
+[
+  {
+    "layer": "overlay",
+    "exclusive": false,
+    "start_hidden": true,
+    "on-sigusr1": "show",
+    "on-sigusr2": "hide",
+    "position": "top",
+    "height": 36,
+    "spacing": 6,
+    "margin-top": 6,
+    "margin-left": 8,
+    "margin-right": 8,
+    "expand-left": true,
+    "expand-right": true,
+    "fixed-center": true,
+    "reload_style_on_change": true,
+    "modules-left": [
+      "custom/apps",
+      "custom/bluetooth",
+      "custom/spacer-left"
+    ],
+    "modules-center": [
+      "clock",
+      "mpris"
+    ],
+    "modules-right": [
+      "custom/spacer-right",
+      "backlight",
+      "custom/usb",
+      "network",
+      "memory",
+      "pulseaudio",
+      "custom/theme",
+      "custom/power"
+    ],
+    "custom/spacer-left": {
+      "format": " ",
+      "expand": true,
+      "tooltip": false,
+      "menu": "on-click-right",
+      "menu-file": "$HOME/.config/waybar/menus/bar_menu_autohide.xml",
+      "menu-actions": {
+        "autohide-on": "~/.config/waybar/scripts/autohide.sh --enable",
+        "autohide-off": "~/.config/waybar/scripts/autohide.sh --disable",
+        "toggle-theme": "~/.config/waybar/scripts/theme.sh --toggle",
+        "reload": "~/.config/waybar/scripts/autohide.sh --reload"
+      }
+    },
+    "custom/spacer-right": {
+      "format": " ",
+      "expand": true,
+      "tooltip": false,
+      "menu": "on-click-right",
+      "menu-file": "$HOME/.config/waybar/menus/bar_menu_autohide.xml",
+      "menu-actions": {
+        "autohide-on": "~/.config/waybar/scripts/autohide.sh --enable",
+        "autohide-off": "~/.config/waybar/scripts/autohide.sh --disable",
+        "toggle-theme": "~/.config/waybar/scripts/theme.sh --toggle",
+        "reload": "~/.config/waybar/scripts/autohide.sh --reload"
+      }
+    },
+    "custom/apps": {
+      "format": "󰀻",
+      "tooltip": true,
+      "tooltip-format": "Application Launcher",
+      "on-click": "~/.config/waybar/scripts/launcher.sh"
+    },
+    "custom/bluetooth": {
+      "exec": "~/.config/waybar/scripts/bluetooth.sh",
+      "return-type": "json",
+      "interval": 15,
+      "format": "{}",
+      "on-click": "~/.config/waybar/scripts/bluetooth.sh --toggle",
+      "on-click-right": "blueman-manager"
+    },
+    "custom/usb": {
+      "exec": "~/.config/waybar/scripts/usb.sh",
+      "return-type": "json",
+      "interval": 10,
+      "format": "{}",
+      "on-click": "~/.config/waybar/scripts/usb.sh --menu"
+    },
+    "network": {
+      "format-wifi": "󰤨  {essid} ({signalStrength}%)",
+      "format-ethernet": "󰈀  Wired",
+      "format-disconnected": "󰤭  Disconnected",
+      "tooltip-format": "{ifname}: {ipaddr}/{cidr}",
+      "tooltip-format-wifi": "Wi-Fi: {essid} ({signalStrength}%)\nInterface: {ifname}\nIP: {ipaddr}/{cidr}",
+      "tooltip-format-ethernet": "Ethernet: {ifname}\nIP: {ipaddr}/{cidr}",
+      "tooltip-format-disconnected": "Network: Disconnected",
+      "on-click": "nm-connection-editor"
+    },
+    "memory": {
+      "interval": 5,
+      "format": "󰍛  {used:0.1f}/{total:0.1f} GiB",
+      "tooltip-format": "Memory Usage: {percentage}% ({used:0.1f}/{total:0.1f} GiB)"
+    },
+    "mpris": {
+      "format": "{player_icon}  {dynamic}",
+      "format-paused": "{status_icon}  <i>{dynamic}</i>",
+      "player-icons": {
+        "default": "󰎈",
+        "chromium": "",
+        "chrome": "",
+        "google-chrome": "",
+        "firefox": "",
+        "spotify": "",
+        "elisa": "󰝚",
+        "mpv": "",
+        "vlc": "󰕼"
+      },
+      "status-icons": {
+        "paused": "󰏤",
+        "playing": "󰐊"
+      },
+      "dynamic-order": [
+        "title",
+        "artist"
+      ],
+      "dynamic-separator": " - ",
+      "title-len": 28,
+      "artist-len": 18,
+      "tooltip-format": "{player} ({status})\n{title}\n{artist}\n{album}",
+      "on-click": "playerctl play-pause",
+      "on-click-right": "playerctl next",
+      "on-click-middle": "playerctl previous",
+      "on-scroll-up": "playerctl volume 0.05+",
+      "on-scroll-down": "playerctl volume 0.05-"
+    },
+    "clock": {
+      "interval": 1,
+      "format": "󰥔  {:%m-%d %a %H:%M}",
+      "tooltip-format": "{:%Y-%m-%d %A %H:%M:%S}\nLeft-click: Lunar Calendar & Media\nRight-click: Menu (Google Calendar)",
+      "on-click": "waybar-calendar-panel",
+      "menu": "on-click-right",
+      "menu-file": "$HOME/.config/waybar/menus/clock_menu.xml",
+      "menu-actions": {
+        "google-calendar": "xdg-open https://calendar.google.com",
+        "toggle-panel": "waybar-calendar-panel"
+      }
+    },
+    "pulseaudio": {
+      "format": "{icon}  {volume}%",
+      "format-muted": "󰝟  Muted",
+      "format-icons": {
+        "headphone": "󰋋",
+        "default": [
+          "󰕿",
+          "󰖀",
+          "󰕾"
+        ]
+      },
+      "scroll-step": 5,
+      "on-click": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
+      "on-scroll-up": "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 1%+",
+      "on-scroll-down": "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 1%-",
+      "tooltip": true,
+      "tooltip-format": "{desc} ({volume}%)"
+    },
+    "custom/theme": {
+      "exec": "~/.config/waybar/scripts/theme.sh --status",
+      "return-type": "json",
+      "interval": 60,
+      "signal": 8,
+      "format": "{}",
+      "on-click": "~/.config/waybar/scripts/theme.sh --toggle",
+      "on-click-right": "~/.config/waybar/scripts/theme.sh --auto"
+    },
+    "custom/power": {
+      "format": "⏻",
+      "tooltip": true,
+      "tooltip-format": "Power Menu",
+      "menu": "on-click",
+      "menu-file": "$HOME/.config/waybar/menus/power_menu.xml",
+      "menu-actions": {
+        "suspend": "systemctl suspend",
+        "lock": "swaylock -f",
+        "logout": "niri msg action quit --skip-confirmation || loginctl terminate-user $USER",
+        "reboot": "systemctl reboot",
+        "shutdown": "systemctl poweroff"
+      }
+    },
+    "backlight": {
+      "format": "{percent}% {icon}",
+      "format-icons": [
+        "󰃝",
+        "󰃞",
+        "󰃟"
+      ],
+      "tooltip-format": "Brightness: {percent}%",
+      "on-scroll-up": "brightnessctl s 1%+",
+      "on-scroll-down": "brightnessctl s 1%-",
+      "on-click": "brightnessctl s 100%",
+      "on-click-right": "brightnessctl s 0"
+    }
+  }
+]

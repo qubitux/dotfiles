@@ -10,3 +10,7 @@
 *.local
 gitconfig.local
 zshrc.local
+
+# Locally compiled C11 helper binaries (installed into ~/.local/bin)
+waybar/src/waybar-calendar-panel
+waybar/src/waybar-autohide
