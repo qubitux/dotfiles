@@ -8,6 +8,17 @@ typeset -U path cdpath fpath manpath
 [[ -d "$HOME/.local/bin" ]] && path=("$HOME/.local/bin" $path)
 [[ -d "$HOME/.config/emacs/bin" ]] && path=("$HOME/.config/emacs/bin" $path)
 
+# 兼容 NixOS / Home Manager 会话环境变量（如 fcitx5、GOPATH、PNPM_HOME）
+for _hm_vars in \
+  "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh" \
+  "/etc/profiles/per-user/$USER/etc/profile.d/hm-session-vars.sh"; do
+  if [[ -f "$_hm_vars" ]]; then
+    source "$_hm_vars"
+    break
+  fi
+done
+unset _hm_vars
+
 # 使用 Emacs 键位作为默认行编辑模式
 bindkey -e
 
