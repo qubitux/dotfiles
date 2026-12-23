@@ -17,15 +17,15 @@
 | `wezterm` | `wezterm/wezterm.lua` | `~/.wezterm.lua` | WezTerm 终端配置（由 chezmoi 引用，不走 `apply.sh`） |
 | `niri` | `niri/niri/{config.kdl,dms}` | `~/.config/niri/*` | Niri 合成器配置（`git subtree`） |
 | `hypr` | `hypr/hyprland.conf` | `~/.config/hypr/hyprland.conf` | Hyprland 配置 |
-| `waybar` | `waybar/{config,style.css,power_menu.xml,themes,scripts,rofi,fuzzel}` | `~/.config/waybar/*`, `~/.config/rofi/config.rasi`, `~/.config/fuzzel/fuzzel.ini` | Waybar 状态栏、昼夜主题及配套启动器（执行 `waybar` 自动应用全部） |
-| `rofi` | `waybar/rofi/config.rasi` | `~/.config/rofi/config.rasi` | 单独应用 Rofi 原生 Wayland 启动器 |
+| `waybar` | `waybar/{config,config-autohide.json,style.css,menus,calendar,themes,scripts,rofi,fuzzel}` | `~/.config/waybar/*`, `~/.config/rofi/*`, `~/.config/fuzzel/fuzzel.ini` | Waybar 状态栏、C11 日历与自动隐藏配置、昼夜主题及配套启动器（执行 `waybar` 自动应用全部） |
+| `rofi` | `waybar/rofi/{config.rasi,launcher.rasi,scripts}` | `~/.config/rofi/*` | 单独应用 Rofi 原生 Wayland 启动器与 Lua 分类引擎 |
 | `fuzzel` | `waybar/fuzzel/fuzzel.ini` | `~/.config/fuzzel/fuzzel.ini` | 单独应用 Fuzzel 轻量启动器 |
 | `mako` | `mako/config` | `~/.config/mako/config` | Mako 通知配置 |
 | `swayidle` | `swayidle/config` | `~/.config/swayidle/config` | Swayidle 空闲策略 |
 | `swaylock` | `swaylock/config` | `~/.config/swaylock/config` | Swaylock 锁屏配置 |
 | `udiskie` | `udiskie/config.yml` | `~/.config/udiskie/config.yml` | Udiskie 自动挂载配置 |
 | `gammastep` | `gammastep/config.ini` | `~/.config/gammastep/config.ini` | Gammastep 护眼色温配置 |
-| `systemd` | `{gammastep,swayidle,waybar}/*.{service,timer}` | `~/.config/systemd/user/*` | 可选 systemd 用户服务与昼夜主题定时器 |
+| `systemd` | `{gammastep,mako,swaybg,swayidle,udiskie,waybar/services}/*.{service,timer}` | `~/.config/systemd/user/*` | 跨平台 systemd 用户服务与昼夜主题定时器 |
 
 ## 使用方法
 
@@ -68,10 +68,20 @@ chezmoi apply ~/.wezterm.lua
 - **本机私密/局部配置**（不纳入 Git）：
   - Git：参考 [git/gitconfig.local.example](git/gitconfig.local.example) 创建 `~/.gitconfig.local`
   - Zsh：创建 `~/.zshrc.local`
+- **编译 Waybar 原生 C11 辅助工具**（`waybar-calendar-panel` 与 `waybar-autohide`，安装至 `~/.local/bin/`）：
+  ```bash
+  # Arch / Ubuntu / Fedora（安装 gtk3、gtk-layer-shell、pkg-config、gcc 后）
+  make -C waybar/src install
+
+  # NixOS（使用 nixos-config 锁定的同版本 GTK3 / gtk-layer-shell 编译，受 GC-root 保护）
+  nix develop ~/nixos-config#waybar --command make -C waybar/src install
+  ```
 - **启用 systemd 用户服务**（如执行了 `./apply.sh systemd`）：
   ```bash
   systemctl --user daemon-reload
-  systemctl --user enable --now gammastep.service swayidle.service waybar-theme.timer
+  systemctl --user enable --now \
+    gammastep.service mako.service swaybg.service swayidle.service udiskie.service \
+    waybar-theme.timer waybar-autohide-restore.service waybar-calendar-daemon.service
   ```
 
 ## 新增配置
