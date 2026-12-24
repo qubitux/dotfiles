@@ -1,0 +1,32 @@
+{{- $profileChoices := list "full" "cli" "minimal" -}}
+{{- $defaultProfile := "cli" -}}
+{{- if eq .chezmoi.os "linux" -}}
+{{-   $defaultProfile = "full" -}}
+{{- else if eq .chezmoi.os "windows" -}}
+{{-   $defaultProfile = "minimal" -}}
+{{- end -}}
+{{- $profile := promptChoiceOnce . "profile" "Deployment profile (full=CLI+Desktop, cli=Terminal+Editor, minimal=Git+WezTerm)" $profileChoices $defaultProfile -}}
+
+{{- $emacsChoices := list "doom" "emacs" "none" -}}
+{{- $emacs := "none" -}}
+{{- if ne $profile "minimal" -}}
+{{-   $emacs = promptChoiceOnce . "emacs" "Emacs configuration (doom / emacs / none)" $emacsChoices "doom" -}}
+{{- end -}}
+
+{{- $desktop := false -}}
+{{- $systemd := false -}}
+{{- if and (eq .chezmoi.os "linux") (eq $profile "full") -}}
+{{-   $desktop = promptBoolOnce . "desktop" "Enable Linux Wayland desktop configs (kitty/niri/hypr/waybar/rofi/fuzzel/mako/sway*)" true -}}
+{{-   $systemd = promptBoolOnce . "systemd" "Enable systemd user services" false -}}
+{{- end -}}
+
+{{- $wezterm := promptBoolOnce . "wezterm" "Enable WezTerm config (~/.wezterm.lua)" true -}}
+
+sourceDir = {{ .chezmoi.workingTree | quote }}
+
+[data]
+    profile = {{ $profile | quote }}
+    emacs = {{ $emacs | quote }}
+    desktop = {{ $desktop }}
+    systemd = {{ $systemd }}
+    wezterm = {{ $wezterm }}

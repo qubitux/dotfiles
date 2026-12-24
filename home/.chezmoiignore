@@ -1,0 +1,56 @@
+{{- if not .wezterm }}
+.wezterm.lua
+{{- end }}
+
+{{- if or (eq .profile "minimal") (eq .chezmoi.os "windows") }}
+.zshrc
+.config/starship.toml
+.config/sheldon
+.config/sheldon/**
+.config/tmux
+.config/tmux/**
+.config/lazygit
+.config/lazygit/**
+.config/nvim
+{{- end }}
+
+{{- if or (eq .profile "minimal") (ne .emacs "doom") }}
+.config/doom
+{{- end }}
+
+{{- if or (eq .profile "minimal") (ne .emacs "emacs") }}
+.emacs.d
+.emacs.d/**
+{{- end }}
+
+{{- if or (ne .chezmoi.os "linux") (ne .profile "full") (not .desktop) }}
+.config/kitty
+.config/kitty/**
+.config/niri
+.config/niri/**
+.config/hypr
+.config/hypr/**
+.config/waybar
+.config/waybar/**
+.config/rofi
+.config/rofi/**
+.config/fuzzel
+.config/fuzzel/**
+.config/mako
+.config/mako/**
+.config/swayidle
+.config/swayidle/**
+.config/swaylock
+.config/swaylock/**
+.config/udiskie
+.config/udiskie/**
+.config/gammastep
+.config/gammastep/**
+.local
+.local/**
+{{- end }}
+
+{{- if or (ne .chezmoi.os "linux") (not .systemd) }}
+.config/systemd
+.config/systemd/**
+{{- end }}

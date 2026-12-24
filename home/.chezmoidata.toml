@@ -1,0 +1,6 @@
+# 默认部署开关（执行 `chezmoi init` 后生成的 ~/.config/chezmoi/chezmoi.toml 会覆盖这些值）
+profile = "full"
+emacs = "doom"
+desktop = true
+systemd = false
+wezterm = true
