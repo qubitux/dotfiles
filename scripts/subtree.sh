@@ -11,7 +11,6 @@ declare -A SUBTREES=(
   [nvim]="nvim|git@github.com:qubitux/MyLazyVim.git|main"
   [doom]="emacs|git@github.com:qubitux/MyEmacs.git|doom"
   [emacs]="emacs|git@github.com:qubitux/MyEmacs.git|main"
-  [kitty]="kitty|git@github.com:qubitux/kitty-config.git|main"
 )
 
 usage() {
