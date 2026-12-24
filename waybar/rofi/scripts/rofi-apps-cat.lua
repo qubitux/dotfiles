@@ -1,5 +1,5 @@
-#!/usr/bin/env lua
--- Standalone Rofi application category engine (Lua 5.4 + luafilesystem).
+#!/usr/bin/env lua5.4
+-- Standalone Rofi application category engine (strictly Lua 5.4; optional luafilesystem).
 -- Single source of truth for categories, labels, optional icons, overrides,
 -- mode symlink syncing, NixOS-aware caching, and desktop entry launching.
 --
@@ -8,7 +8,12 @@
 --   rofi-apps-cat.lua --dry-run-exec <path>   Print parsed launch command (for testing)
 --   cat-<id>                                  Invoked by Rofi script mode via symlink
 
-local lfs = require("lfs")
+assert(_VERSION == "Lua 5.4", "rofi-apps-cat.lua requires Lua 5.4, got " .. tostring(_VERSION))
+
+local has_lfs, lfs = pcall(require, "lfs")
+if not has_lfs then
+  lfs = nil
+end
 
 -- ===================== User Configuration =====================
 local CONFIG = {
@@ -55,16 +60,24 @@ local function sanitize_field(s)
   return (s:gsub("[%z\x1f\r\n]+", " "))
 end
 
+local function sh_quote(s)
+  return "'" .. s:gsub("'", "'\\''") .. "'"
+end
+
 local function ensure_dir(path)
-  local acc = ""
-  if path:sub(1, 1) == "/" then
-    acc = "/"
-  end
-  for part in path:gmatch("[^/]+") do
-    acc = (acc == "/" or acc == "") and (acc .. part) or (acc .. "/" .. part)
-    if not lfs.attributes(acc, "mode") then
-      lfs.mkdir(acc)
+  if lfs then
+    local acc = ""
+    if path:sub(1, 1) == "/" then
+      acc = "/"
     end
+    for part in path:gmatch("[^/]+") do
+      acc = (acc == "/" or acc == "") and (acc .. part) or (acc .. "/" .. part)
+      if not lfs.attributes(acc, "mode") then
+        lfs.mkdir(acc)
+      end
+    end
+  else
+    os.execute("mkdir -p -- " .. sh_quote(path))
   end
 end
 
@@ -72,11 +85,23 @@ local function abspath(p)
   if p:sub(1, 1) == "/" then
     return p
   end
-  local cwd = lfs.currentdir() or "."
-  return cwd .. "/" .. p
+  local cwd = nil
+  if lfs then
+    cwd = lfs.currentdir()
+  else
+    cwd = os.getenv("PWD")
+    if not cwd or cwd == "" then
+      local pipe = io.popen("pwd", "r")
+      if pipe then
+        cwd = pipe:read("*l")
+        pipe:close()
+      end
+    end
+  end
+  return (cwd or ".") .. "/" .. p
 end
 
-local function resolve_symlink_chain(path)
+local function resolve_symlink_chain_lfs(path)
   local cur = path
   for _ = 1, 8 do
     local target = lfs.symlinkattributes(cur, "target")
@@ -93,23 +118,154 @@ local function resolve_symlink_chain(path)
   return cur
 end
 
-local function stat_stamp(path)
-  local resolved = resolve_symlink_chain(path)
-  local st = lfs.attributes(resolved)
-  if not st then
-    return resolved .. ":missing"
+local function stat_many_lfs(paths)
+  local results = {}
+  for i, path in ipairs(paths) do
+    local resolved = resolve_symlink_chain_lfs(path)
+    local st = lfs.attributes(resolved)
+    if not st then
+      results[i] = { exists = false, resolved = resolved }
+    else
+      results[i] = {
+        exists = true,
+        mode = st.mode,
+        resolved = resolved,
+        dev = tostring(st.dev or 0),
+        ino = tostring(st.ino or 0),
+        mtime = tostring(st.modification or 0),
+        size = tostring(st.size or 0),
+      }
+    end
+  end
+  return results
+end
+
+local function stat_many_posix(paths)
+  local results = {}
+  if #paths == 0 then
+    return results
+  end
+  local quoted = {}
+  for i, p in ipairs(paths) do
+    quoted[i] = sh_quote(p)
+  end
+  local script = [[
+for p in "$@"; do
+  if [ -e "$p" ]; then
+    r=$(readlink -f -- "$p" 2>/dev/null || printf '%s' "$p")
+    t=other
+    [ -d "$r" ] && t=directory
+    [ -f "$r" ] && t=file
+    s=$(stat -L -c '%d:%i:%Y:%s' -- "$p" 2>/dev/null || printf '0:0:0:0')
+    printf '1\t%s\t%s\t%s\n' "$t" "$r" "$s"
+  else
+    r=$(readlink -f -- "$p" 2>/dev/null || printf '%s' "$p")
+    printf '0\t\t%s\t\n' "$r"
+  fi
+done
+]]
+  local cmd = "sh -c " .. sh_quote(script) .. " _ " .. table.concat(quoted, " ")
+  local pipe = io.popen(cmd, "r")
+  if not pipe then
+    for i, p in ipairs(paths) do
+      results[i] = { exists = false, resolved = p }
+    end
+    return results
+  end
+  local idx = 0
+  for line in pipe:lines() do
+    idx = idx + 1
+    local flag, mode, resolved, stats = line:match("^([01])\t([^\t]*)\t([^\t]*)\t([^\t]*)$")
+    if flag == "1" then
+      local dev, ino, mtime, size = stats:match("^([^:]+):([^:]+):([^:]+):([^:]+)$")
+      results[idx] = {
+        exists = true,
+        mode = mode,
+        resolved = (resolved and resolved ~= "") and resolved or paths[idx],
+        dev = dev or "0",
+        ino = ino or "0",
+        mtime = mtime or "0",
+        size = size or "0",
+      }
+    else
+      results[idx] = {
+        exists = false,
+        resolved = (resolved and resolved ~= "") and resolved or paths[idx],
+      }
+    end
+  end
+  pipe:close()
+  for i = idx + 1, #paths do
+    results[i] = { exists = false, resolved = paths[i] }
+  end
+  return results
+end
+
+local function stat_many(paths)
+  if lfs then
+    return stat_many_lfs(paths)
+  end
+  return stat_many_posix(paths)
+end
+
+local function format_stat_stamp(info)
+  if not info or not info.exists then
+    return ((info and info.resolved) or "") .. ":missing"
   end
   return string.format(
     "%s:%s:%s:%s:%s",
-    resolved,
-    tostring(st.dev or 0),
-    tostring(st.ino or 0),
-    tostring(st.modification or 0),
-    tostring(st.size or 0)
+    info.resolved,
+    info.dev,
+    info.ino,
+    info.mtime,
+    info.size
   )
 end
 
-local function get_application_dirs()
+local function list_dir_entries(dir)
+  local entries = {}
+  if lfs then
+    for fname in lfs.dir(dir) do
+      if fname ~= "." and fname ~= ".." then
+        entries[#entries + 1] = fname
+      end
+    end
+    return entries
+  end
+  local pipe = io.popen("ls -1A -- " .. sh_quote(dir) .. " 2>/dev/null", "r")
+  if not pipe then
+    return entries
+  end
+  for fname in pipe:lines() do
+    if fname ~= "" then
+      entries[#entries + 1] = fname
+    end
+  end
+  pipe:close()
+  return entries
+end
+
+local function is_directory(path)
+  if lfs then
+    return lfs.attributes(path, "mode") == "directory"
+  end
+  return os.execute("test -d " .. sh_quote(path)) == true
+end
+
+local function is_regular_file_pure(path)
+  local f = io.open(path, "rb")
+  if not f then
+    return false
+  end
+  local data, err = f:read(1)
+  f:close()
+  if data ~= nil then
+    return true
+  end
+  return err == nil
+end
+
+local function get_candidate_app_dirs()
   local raw = {}
   local data_home = os.getenv("XDG_DATA_HOME")
   if not data_home or data_home == "" then
@@ -128,17 +284,8 @@ local function get_application_dirs()
   end
 
   local dirs = {}
-  local seen = {}
   for _, base in ipairs(raw) do
-    local app_dir = base:gsub("/+$", "") .. "/applications"
-    local st = lfs.attributes(app_dir)
-    if st and st.mode == "directory" then
-      local key = tostring(st.dev or 0) .. ":" .. tostring(st.ino or 0)
-      if not seen[key] then
-        seen[key] = true
-        dirs[#dirs + 1] = app_dir
-      end
-    end
+    dirs[#dirs + 1] = base:gsub("/+$", "") .. "/applications"
   end
   return dirs
 end
@@ -154,19 +301,35 @@ local function build_path_dirs()
   return dirs
 end
 
-local function is_executable(bin, path_dirs)
+local function is_regular_file(path)
+  if lfs then
+    return lfs.attributes(path, "mode") == "file"
+  end
+  return is_regular_file_pure(path)
+end
+
+local function is_executable(bin, path_dirs, cache)
   if not bin or bin == "" then
     return true
   end
-  if bin:find("/", 1, true) then
-    return lfs.attributes(bin, "mode") == "file"
+  if cache and cache[bin] ~= nil then
+    return cache[bin]
   end
-  for _, d in ipairs(path_dirs) do
-    if lfs.attributes(d .. "/" .. bin, "mode") == "file" then
-      return true
+  local found = false
+  if bin:find("/", 1, true) then
+    found = is_regular_file(bin)
+  else
+    for _, d in ipairs(path_dirs) do
+      if is_regular_file(d .. "/" .. bin) then
+        found = true
+        break
+      end
     end
   end
-  return false
+  if cache then
+    cache[bin] = found
+  end
+  return found
 end
 
 local function parse_desktop_file(filepath)
@@ -282,16 +445,35 @@ local function classify_app(filename, categories_str)
   return matched
 end
 
-local function compute_fingerprint(script_path, app_dirs)
+local function resolve_dirs_and_fingerprint(script_path)
+  local cand_dirs = get_candidate_app_dirs()
+  local probe = { script_path }
+  for _, dir in ipairs(cand_dirs) do
+    probe[#probe + 1] = dir
+  end
+
+  local infos = stat_many(probe)
   local parts = {
     "v1",
-    stat_stamp(script_path),
+    format_stat_stamp(infos[1]),
     os.getenv("XDG_CURRENT_DESKTOP") or "",
   }
-  for _, dir in ipairs(app_dirs) do
-    parts[#parts + 1] = stat_stamp(dir)
+
+  local app_dirs = {}
+  local seen = {}
+  for i, dir in ipairs(cand_dirs) do
+    local info = infos[i + 1]
+    if info and info.exists and info.mode == "directory" then
+      local key = info.dev .. ":" .. info.ino
+      if not seen[key] then
+        seen[key] = true
+        app_dirs[#app_dirs + 1] = dir
+        parts[#parts + 1] = format_stat_stamp(info)
+      end
+    end
   end
-  return table.concat(parts, "|")
+
+  return app_dirs, table.concat(parts, "|")
 end
 
 local function serialize_index(fingerprint, buckets)
@@ -326,10 +508,11 @@ local function build_and_save_index(fingerprint, app_dirs)
 
   local cur_desktops = desktop_env_set()
   local path_dirs = build_path_dirs()
+  local exec_cache = {}
   local seen_files = {}
 
   for _, dir in ipairs(app_dirs) do
-    for fname in lfs.dir(dir) do
+    for _, fname in ipairs(list_dir_entries(dir)) do
       if fname:sub(-8) == ".desktop" and not seen_files[fname] then
         seen_files[fname] = true
         local fullpath = dir .. "/" .. fname
@@ -341,7 +524,7 @@ local function build_and_save_index(fingerprint, app_dirs)
           and entry.NoDisplay ~= "true"
           and entry.Hidden ~= "true"
           and desktop_allowed(entry, cur_desktops)
-          and is_executable(entry.TryExec, path_dirs)
+          and is_executable(entry.TryExec, path_dirs, exec_cache)
         then
           local exec_bin = (entry.Exec:match('^"([^"]+)"') or entry.Exec:match("^(%S+)") or "")
           exec_bin = exec_bin:match("([^/]+)$") or exec_bin
@@ -406,8 +589,7 @@ local function build_and_save_index(fingerprint, app_dirs)
 end
 
 local function load_buckets(script_path)
-  local app_dirs = get_application_dirs()
-  local fingerprint = compute_fingerprint(script_path, app_dirs)
+  local app_dirs, fingerprint = resolve_dirs_and_fingerprint(script_path)
 
   local ok, cached = pcall(dofile, CACHE_FILE)
   if ok and type(cached) == "table" and cached.fingerprint == fingerprint and type(cached.buckets) == "table" then
@@ -528,10 +710,6 @@ local function parse_exec_argv(exec_str, entry, desktop_path)
   return argv
 end
 
-local function sh_quote(s)
-  return "'" .. s:gsub("'", "'\\''") .. "'"
-end
-
 local function build_launch_command(desktop_path)
   local entry = parse_desktop_file(desktop_path)
   if not entry or not entry.Exec or entry.Exec == "" then
@@ -548,7 +726,7 @@ local function build_launch_command(desktop_path)
   end
 
   local prefix = ""
-  if entry.Path and entry.Path ~= "" and lfs.attributes(entry.Path, "mode") == "directory" then
+  if entry.Path and entry.Path ~= "" and is_directory(entry.Path) then
     prefix = "cd " .. sh_quote(entry.Path) .. " && "
   end
 
@@ -556,30 +734,55 @@ local function build_launch_command(desktop_path)
 end
 
 local function sync_modes_and_print(script_path)
-  ensure_dir(MODES_DIR)
-
-  local valid = {}
   local modes = { "drun" }
 
-  for _, cat in ipairs(CONFIG.categories) do
-    local link_name = "cat-" .. cat.id
-    local link_path = MODES_DIR .. "/" .. link_name
-    valid[link_name] = true
+  if lfs then
+    ensure_dir(MODES_DIR)
 
-    local cur_target = lfs.symlinkattributes(link_path, "target")
-    if cur_target ~= script_path then
-      os.remove(link_path)
-      lfs.link(script_path, link_path, true)
+    local valid = {}
+    for _, cat in ipairs(CONFIG.categories) do
+      local link_name = "cat-" .. cat.id
+      local link_path = MODES_DIR .. "/" .. link_name
+      valid[link_name] = true
+
+      local cur_target = lfs.symlinkattributes(link_path, "target")
+      if cur_target ~= script_path then
+        os.remove(link_path)
+        lfs.link(script_path, link_path, true)
+      end
+
+      modes[#modes + 1] = format_label(cat) .. ":" .. link_path
     end
 
-    modes[#modes + 1] = format_label(cat) .. ":" .. link_path
-  end
-
-  -- Clean up stale mode symlinks when categories are removed from CONFIG.
-  for fname in lfs.dir(MODES_DIR) do
-    if fname:sub(1, 4) == "cat-" and not valid[fname] then
-      os.remove(MODES_DIR .. "/" .. fname)
+    -- Clean up stale mode symlinks when categories are removed from CONFIG.
+    for fname in lfs.dir(MODES_DIR) do
+      if fname:sub(1, 4) == "cat-" and not valid[fname] then
+        os.remove(MODES_DIR .. "/" .. fname)
+      end
     end
+  else
+    local cmds = { "mkdir -p -- " .. sh_quote(MODES_DIR) }
+    local keep_cases = {}
+
+    for _, cat in ipairs(CONFIG.categories) do
+      local link_name = "cat-" .. cat.id
+      local link_path = MODES_DIR .. "/" .. link_name
+      keep_cases[#keep_cases + 1] = sh_quote(link_name)
+      cmds[#cmds + 1] = "ln -sfn -- " .. sh_quote(script_path) .. " " .. sh_quote(link_path)
+      modes[#modes + 1] = format_label(cat) .. ":" .. link_path
+    end
+
+    if #keep_cases > 0 then
+      cmds[#cmds + 1] = string.format(
+        'for p in %s/cat-*; do [ -e "$p" ] || [ -L "$p" ] || continue; b=${p##*/}; case "$b" in %s) ;; *) rm -f -- "$p" ;; esac; done',
+        sh_quote(MODES_DIR),
+        table.concat(keep_cases, "|")
+      )
+    else
+      cmds[#cmds + 1] = string.format('rm -f -- %s/cat-*', sh_quote(MODES_DIR))
+    end
+
+    os.execute(table.concat(cmds, "\n"))
   end
 
   io.write(format_label(CONFIG.drun), "\n")
@@ -641,5 +844,4 @@ if not cat_id then
   cat_id = CONFIG.categories[1] and CONFIG.categories[1].id or "other"
 end
 
-local canonical_script = resolve_symlink_chain(lua_source)
-emit_category_rows(canonical_script, cat_id)
+emit_category_rows(lua_source, cat_id)

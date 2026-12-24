@@ -19,14 +19,39 @@ fi
 CAT_SCRIPT="${XDG_CONFIG_HOME:-$HOME/.config}/rofi/scripts/rofi-apps-cat"
 LAUNCHER_THEME="${XDG_CONFIG_HOME:-$HOME/.config}/rofi/launcher.rasi"
 
-if [[ -x "$CAT_SCRIPT" && -f "$LAUNCHER_THEME" ]]; then
-    if mapfile -t rofi_cfg < <("$CAT_SCRIPT" --modes) && [[ "${#rofi_cfg[@]}" -ge 2 ]]; then
-        exec rofi \
-            -theme "$LAUNCHER_THEME" \
-            -display-drun "${rofi_cfg[0]}" \
-            -modes "${rofi_cfg[1]}" \
-            -show drun
+fallback_reason=""
+if [[ ! -x "$CAT_SCRIPT" ]]; then
+    fallback_reason="未找到可执行脚本: $CAT_SCRIPT"
+elif [[ ! -f "$LAUNCHER_THEME" ]]; then
+    fallback_reason="未找到分类主题: $LAUNCHER_THEME"
+else
+    err_file=$(mktemp)
+    trap 'rm -f "$err_file"' EXIT
+    if rofi_out=$("$CAT_SCRIPT" --modes 2>"$err_file"); then
+        mapfile -t rofi_cfg <<< "$rofi_out"
+        if [[ "${#rofi_cfg[@]}" -ge 2 ]]; then
+            rm -f "$err_file"
+            trap - EXIT
+            exec rofi \
+                -theme "$LAUNCHER_THEME" \
+                -display-drun "${rofi_cfg[0]}" \
+                -modes "${rofi_cfg[1]}" \
+                -show drun
+        fi
+        fallback_reason="分类脚本输出格式异常"
+    else
+        fallback_reason=$(tr '\n' ' ' < "$err_file" | sed 's/[[:space:]]*$//')
+        fallback_reason="${fallback_reason:-分类脚本执行失败}"
     fi
+    rm -f "$err_file"
+    trap - EXIT
+fi
+
+printf 'launcher.sh: %s; falling back to plain drun\n' "$fallback_reason" >&2
+if command -v notify-send >/dev/null 2>&1; then
+    notify-send -u normal -a "Rofi Launcher" \
+        "Rofi 分类菜单未启用（已回退普通模式）" \
+        "$fallback_reason" >/dev/null 2>&1 || true
 fi
 
 exec rofi -show drun

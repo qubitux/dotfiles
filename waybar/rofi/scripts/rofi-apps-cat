@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # Cross-platform launcher wrapper for rofi-apps-cat.lua.
-# Preserves argv[0] (including cat-<id> symlink names) and picks the first
-# available Lua 5.4 / Lua interpreter with luafilesystem (lfs).
+# Preserves argv[0] (including cat-<id> symlink names) and strictly enforces
+# Lua 5.4, preferring luafilesystem (lfs) with automatic pure-Lua/POSIX fallback.
 set -eu
 
 export ROFI_CAT_PROG="$0"
@@ -18,13 +18,22 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd)"
 LUA_SCRIPT="$SCRIPT_DIR/rofi-apps-cat.lua"
 export ROFI_CAT_WRAPPER="$SCRIPT_DIR/rofi-apps-cat"
 
+# Single-pass discovery: strictly require Lua 5.4, preferring lfs and falling back to pure Lua 5.4
+FALLBACK_LUA=""
 for bin in rofi-lua lua5.4 lua54 lua; do
     if command -v "$bin" >/dev/null 2>&1; then
-        if "$bin" -e 'require("lfs")' >/dev/null 2>&1; then
+        probe="$("$bin" -e 'if _VERSION=="Lua 5.4" then io.write(pcall(require,"lfs") and "lfs" or "nolfs") end' 2>/dev/null || true)"
+        if [ "$probe" = "lfs" ]; then
             exec "$bin" "$LUA_SCRIPT" "$@"
+        elif [ "$probe" = "nolfs" ] && [ -z "$FALLBACK_LUA" ]; then
+            FALLBACK_LUA="$bin"
         fi
     fi
 done
 
-echo "rofi-apps-cat: requires Lua 5.4 with luafilesystem (lfs)" >&2
+if [ -n "$FALLBACK_LUA" ]; then
+    exec "$FALLBACK_LUA" "$LUA_SCRIPT" "$@"
+fi
+
+echo "rofi-apps-cat: requires Lua 5.4 (Arch: sudo pacman -S lua54; optional: lua54-filesystem)" >&2
 exit 1

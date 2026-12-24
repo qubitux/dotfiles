@@ -89,6 +89,10 @@ chezmoi forget ~/.config/hypr/hyprland.conf
 - **本机私密/局部配置**（不纳入 Git）：
   - Git：参考 [git/gitconfig.local.example](git/gitconfig.local.example) 创建 `~/.gitconfig.local`
   - Zsh：创建 `~/.zshrc.local`
+- **Rofi 分类应用启动器依赖（统一 Lua 5.4）**：
+  - Arch Linux：`sudo pacman -S rofi lua54`（即可启用左侧分类菜单；推荐可选安装 `lua54-filesystem` 开启零子进程扫描加速）
+  - NixOS：已由 `nixos-config` 自动提供 `rofi` 与 `lua5.4` + `luafilesystem`
+  - 分类菜单通过点击 Waybar 左上角图标（`~/.config/waybar/scripts/launcher.sh`）启动；直接执行 `rofi -show drun` 仅为无分类栏的基础模式
 - **编译 Waybar 原生 C11 辅助工具**（`waybar-calendar-panel` 与 `waybar-autohide`，安装至 `~/.local/bin/`）：
   ```bash
   # Arch / Ubuntu / Fedora（安装 gtk3、gtk-layer-shell、pkg-config、gcc 后）
