@@ -6,6 +6,7 @@ After=graphical-session.target
 
 [Service]
 Type=oneshot
+KillMode=process
 Environment="PATH=%h/.local/bin:%h/.nix-profile/bin:/etc/profiles/per-user/%u/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin"
 ExecStartPre=/usr/bin/env sleep 1
 ExecStart=/usr/bin/env bash %h/.config/waybar/scripts/autohide.sh --restore
