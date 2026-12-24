@@ -5,8 +5,8 @@ add_newline = true
 command_timeout = 1000
 
 format = """
-$username\
 $hostname\
+$username\
 $git_branch\
 $git_state\
 $git_status\
@@ -21,6 +21,45 @@ $cmd_duration\
 $directory\
 $line_break\
 $character"""
+
+[profiles]
+ssh = """
+$hostname\
+$username\
+$git_branch\
+$git_state\
+$git_status\
+$nix_shell\
+$python\
+$nodejs\
+$rust\
+$golang\
+$c\
+$lua\
+$cmd_duration\
+$directory\
+$line_break\
+$status"""
+
+[hostname]
+ssh_only = true
+ssh_symbol = "󰣀 SSH"
+trim_at = "."
+style = "bold #1e1e2e bg:#fab387"
+format = "[ $ssh_symbol ](bold #ffffff bg:#e05263)[ $hostname ]($style) "
+
+[username]
+show_always = false
+style_user = "bold #f9e2af"
+style_root = "bold #f38ba8"
+format = "[$user]($style) "
+
+[status]
+disabled = false
+map_symbol = false
+success_symbol = "[❯](bold #ff5f56)[❯](bold #ff9f43)[❯](bold #feca57)"
+symbol = "[❯](bold #d9264e)[❯](bold #ff4d6d)[❯](bold #ff8fa3)"
+format = "$symbol "
 
 [character]
 success_symbol = "[❯](bold green)"
