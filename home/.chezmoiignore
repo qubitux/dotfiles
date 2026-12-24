@@ -24,6 +24,8 @@
 {{- end }}
 
 {{- if or (ne .chezmoi.os "linux") (ne .profile "full") (not .desktop) }}
+.config/environment.d
+.config/environment.d/**
 .config/kitty
 .config/kitty/**
 .config/niri

@@ -1,0 +1,261 @@
+{{- if and (eq .chezmoi.os "linux") (eq .profile "full") .desktop -}}
+#!/usr/bin/env bash
+# chezmoi post-apply 钩子：
+# 1. 在依赖齐全时自动编译安装 Waybar C11 工具（waybar-calendar-panel、waybar-autohide）到 ~/.local/bin
+# 2. 同步 systemd --user 配置与当前会话 PATH（若已启用 systemd 模块）
+# 3. 检测 Waybar / Niri 桌面运行与编译依赖，缺失无法自动安装的系统包时给出明确提醒与安装命令
+
+set -euo pipefail
+
+LOCAL_BIN="$HOME/.local/bin"
+WAYBAR_SRC={{ joinPath .chezmoi.workingTree "waybar/src" | quote }}
+SYSTEMD_ENABLED={{ if .systemd }}1{{ else }}0{{ end }}
+
+case ":${PATH:-}:" in
+    *":$LOCAL_BIN:"*) ;;
+    *) export PATH="$LOCAL_BIN:${PATH:-/usr/local/bin:/usr/bin:/bin}" ;;
+esac
+
+# ---- 1. 自动编译安装 Waybar C11 辅助工具 ----
+need_build=0
+for bin in waybar-calendar-panel waybar-autohide; do
+    if [[ ! -x "$LOCAL_BIN/$bin" ]]; then
+        need_build=1
+        break
+    fi
+done
+
+if (( need_build == 0 )) && [[ -d "$WAYBAR_SRC" ]]; then
+    for src in "$WAYBAR_SRC/calendar-panel.c" "$WAYBAR_SRC/lunar.h" "$WAYBAR_SRC/Makefile"; do
+        if [[ -f "$src" && "$src" -nt "$LOCAL_BIN/waybar-calendar-panel" ]]; then
+            need_build=1
+            break
+        fi
+    done
+fi
+
+if (( need_build == 0 )) && [[ -d "$WAYBAR_SRC" ]]; then
+    for src in "$WAYBAR_SRC/waybar-autohide.c" "$WAYBAR_SRC/Makefile"; do
+        if [[ -f "$src" && "$src" -nt "$LOCAL_BIN/waybar-autohide" ]]; then
+            need_build=1
+            break
+        fi
+    done
+fi
+
+missing_build=()
+built_c11=0
+
+if (( need_build == 1 )) && [[ -f "$WAYBAR_SRC/Makefile" ]]; then
+    command -v cc >/dev/null 2>&1 || missing_build+=("cc")
+    command -v make >/dev/null 2>&1 || missing_build+=("make")
+    if ! command -v pkg-config >/dev/null 2>&1; then
+        missing_build+=("pkg-config")
+    else
+        pkg-config --exists gtk+-3.0 2>/dev/null || missing_build+=("gtk+-3.0")
+        pkg-config --exists gtk-layer-shell-0 2>/dev/null || missing_build+=("gtk-layer-shell-0")
+        pkg-config --exists gio-unix-2.0 2>/dev/null || missing_build+=("gio-unix-2.0")
+    fi
+
+    if (( ${#missing_build[@]} == 0 )); then
+        printf '[dotfiles] 正在编译并安装 Waybar C11 工具到 %s ...\n' "$LOCAL_BIN"
+        if make -C "$WAYBAR_SRC" install; then
+            built_c11=1
+            printf '[dotfiles] 已安装: %s/waybar-calendar-panel, %s/waybar-autohide\n' "$LOCAL_BIN" "$LOCAL_BIN"
+        else
+            printf '[dotfiles] 警告: Waybar C11 工具编译失败，请手动执行: make -C %s install\n' "$WAYBAR_SRC" >&2
+        fi
+    fi
+fi
+
+# ---- 2. 同步 systemd --user（热更新 unit 与当前会话 PATH） ----
+if (( SYSTEMD_ENABLED == 1 )) && command -v systemctl >/dev/null 2>&1; then
+    if systemctl --user show-environment >/dev/null 2>&1; then
+        systemctl --user daemon-reload 2>/dev/null || true
+
+        sysd_path="$(systemctl --user show-environment 2>/dev/null | awk -F= '$1=="PATH"{print $2; exit}')"
+        if [[ -n "$sysd_path" && ":$sysd_path:" != *":$LOCAL_BIN:"* ]]; then
+            systemctl --user set-environment "PATH=$LOCAL_BIN:$sysd_path" 2>/dev/null || true
+        fi
+
+        if [[ -x "$LOCAL_BIN/waybar-calendar-panel" ]] && [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+            if systemctl --user is-enabled -q waybar-calendar-daemon.service 2>/dev/null; then
+                if (( built_c11 == 1 )) || ! systemctl --user is-active -q waybar-calendar-daemon.service 2>/dev/null; then
+                    systemctl --user restart waybar-calendar-daemon.service 2>/dev/null || true
+                fi
+            fi
+        fi
+    fi
+fi
+
+# ---- 3. 检测桌面运行依赖与 C11 编译依赖，缺失时提醒 ----
+missing_core=()
+for cmd in waybar rofi fuzzel mako swaybg swayidle swaylock gammastep udiskie; do
+    command -v "$cmd" >/dev/null 2>&1 || missing_core+=("$cmd")
+done
+
+missing_opt=()
+for cmd in brightnessctl playerctl blueman-manager nm-connection-editor lua; do
+    command -v "$cmd" >/dev/null 2>&1 || missing_opt+=("$cmd")
+done
+
+if (( ${#missing_core[@]} == 0 && ${#missing_build[@]} == 0 && ${#missing_opt[@]} == 0 )); then
+    exit 0
+fi
+
+# 识别发行版以生成对应安装命令
+distro="other"
+if [[ -r /etc/os-release ]]; then
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    id_all="${ID:-} ${ID_LIKE:-}"
+    case " $id_all " in
+        *" nixos "*) distro="nixos" ;;
+        *" arch "*|*" endeavouros "*|*" manjaro "*|*" cachyos "*) distro="arch" ;;
+        *" debian "*|*" ubuntu "*) distro="debian" ;;
+        *" fedora "*) distro="fedora" ;;
+    esac
+fi
+
+map_pkg() {
+    local item="$1"
+    case "$distro" in
+        arch)
+            case "$item" in
+                cc) echo "gcc" ;;
+                pkg-config) echo "pkgconf" ;;
+                gtk+-3.0) echo "gtk3" ;;
+                gtk-layer-shell-0) echo "gtk-layer-shell" ;;
+                gio-unix-2.0) echo "glib2" ;;
+                blueman-manager) echo "blueman" ;;
+                *) echo "$item" ;;
+            esac
+            ;;
+        debian)
+            case "$item" in
+                cc) echo "gcc" ;;
+                gtk+-3.0) echo "libgtk-3-dev" ;;
+                gtk-layer-shell-0) echo "libgtk-layer-shell-dev" ;;
+                gio-unix-2.0) echo "libglib2.0-dev" ;;
+                mako) echo "mako-notifier" ;;
+                blueman-manager) echo "blueman" ;;
+                nm-connection-editor) echo "network-manager-gnome" ;;
+                lua) echo "lua5.4" ;;
+                *) echo "$item" ;;
+            esac
+            ;;
+        fedora)
+            case "$item" in
+                cc) echo "gcc" ;;
+                pkg-config) echo "pkgconf-pkg-config" ;;
+                gtk+-3.0) echo "gtk3-devel" ;;
+                gtk-layer-shell-0) echo "gtk-layer-shell-devel" ;;
+                gio-unix-2.0) echo "glib2-devel" ;;
+                blueman-manager) echo "blueman" ;;
+                nm-connection-editor) echo "nm-connection-editor" ;;
+                *) echo "$item" ;;
+            esac
+            ;;
+        *)
+            echo "$item"
+            ;;
+    esac
+}
+
+dedup_pkgs() {
+    local -A seen=()
+    local out=()
+    local item pkg
+    for item in "$@"; do
+        pkg="$(map_pkg "$item")"
+        if [[ -n "$pkg" && -z "${seen[$pkg]+x}" ]]; then
+            seen[$pkg]=1
+            out+=("$pkg")
+        fi
+    done
+    if (( ${#out[@]} > 0 )); then
+        printf '%s\n' "${out[@]}"
+    fi
+}
+
+printf '\n============================================================\n' >&2
+printf '[dotfiles] 检测到缺失的系统依赖（dotfiles 不会自动执行 sudo 安装）\n' >&2
+printf '============================================================\n' >&2
+
+if ! command -v waybar >/dev/null 2>&1; then
+    printf '  ! 未检测到 waybar：Niri 登录后状态栏不会显示。\n' >&2
+fi
+
+if (( ${#missing_core[@]} > 0 )); then
+    printf '  - 缺失核心桌面组件: %s\n' "${missing_core[*]}" >&2
+fi
+
+if (( ${#missing_build[@]} > 0 )); then
+    printf '  - 缺失 Waybar C11 编译依赖（已跳过自动编译）: %s\n' "${missing_build[*]}" >&2
+fi
+
+if (( ${#missing_opt[@]} > 0 )); then
+    printf '  - 缺失可选模块工具: %s\n' "${missing_opt[*]}" >&2
+fi
+
+core_and_build=()
+(( ${#missing_core[@]} > 0 )) && core_and_build+=("${missing_core[@]}")
+(( ${#missing_build[@]} > 0 )) && core_and_build+=("${missing_build[@]}")
+
+core_pkgs=()
+if (( ${#core_and_build[@]} > 0 )); then
+    mapfile -t core_pkgs < <(dedup_pkgs "${core_and_build[@]}")
+fi
+
+opt_pkgs=()
+if (( ${#missing_opt[@]} > 0 )); then
+    mapfile -t opt_pkgs < <(dedup_pkgs "${missing_opt[@]}")
+fi
+
+printf '\n' >&2
+case "$distro" in
+    arch)
+        if (( ${#core_pkgs[@]} > 0 )); then
+            printf '  推荐安装核心与编译依赖:\n    sudo pacman -S --needed %s\n' "${core_pkgs[*]}" >&2
+        fi
+        if (( ${#opt_pkgs[@]} > 0 )); then
+            printf '  可选模块工具:\n    sudo pacman -S --needed %s\n' "${opt_pkgs[*]}" >&2
+        fi
+        ;;
+    debian)
+        if (( ${#core_pkgs[@]} > 0 )); then
+            printf '  推荐安装核心与编译依赖:\n    sudo apt install %s\n' "${core_pkgs[*]}" >&2
+        fi
+        if (( ${#opt_pkgs[@]} > 0 )); then
+            printf '  可选模块工具:\n    sudo apt install %s\n' "${opt_pkgs[*]}" >&2
+        fi
+        ;;
+    fedora)
+        if (( ${#core_pkgs[@]} > 0 )); then
+            printf '  推荐安装核心与编译依赖:\n    sudo dnf install %s\n' "${core_pkgs[*]}" >&2
+        fi
+        if (( ${#opt_pkgs[@]} > 0 )); then
+            printf '  可选模块工具:\n    sudo dnf install %s\n' "${opt_pkgs[*]}" >&2
+        fi
+        ;;
+    nixos)
+        printf '  NixOS 请在 nixos-config / home-manager 中声明所需软件包；\n' >&2
+        if (( ${#missing_build[@]} > 0 )); then
+            printf '  编译 C11 工具:\n    nix develop ~/nixos-config#waybar --command make -C %s install\n' "$WAYBAR_SRC" >&2
+        fi
+        ;;
+    *)
+        if (( ${#core_pkgs[@]} > 0 )); then
+            printf '  请通过系统包管理器安装: %s\n' "${core_pkgs[*]}" >&2
+        fi
+        if (( ${#opt_pkgs[@]} > 0 )); then
+            printf '  可选模块工具: %s\n' "${opt_pkgs[*]}" >&2
+        fi
+        ;;
+esac
+
+if (( ${#missing_build[@]} > 0 )); then
+    printf '\n  安装完成后重新运行 `chezmoi apply`，将自动编译安装 waybar-calendar-panel 与 waybar-autohide 到 ~/.local/bin。\n' >&2
+fi
+printf '============================================================\n\n' >&2
+{{- end -}}

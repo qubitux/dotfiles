@@ -9,6 +9,11 @@
 
 set -euo pipefail
 
+case ":${PATH:-}:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) export PATH="$HOME/.local/bin:${PATH:-/usr/local/bin:/usr/bin:/bin}" ;;
+esac
+
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/waybar"
 STATE_FILE="$STATE_DIR/autohide-enabled"
 DAEMON_PID_FILE="$STATE_DIR/autohide.pid"
