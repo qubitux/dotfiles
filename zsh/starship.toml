@@ -7,7 +7,6 @@ command_timeout = 1000
 format = """
 $username\
 $hostname\
-$directory\
 $git_branch\
 $git_state\
 $git_status\
@@ -19,6 +18,7 @@ $golang\
 $c\
 $lua\
 $cmd_duration\
+$directory\
 $line_break\
 $character"""
 
