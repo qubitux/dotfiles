@@ -87,9 +87,16 @@
       "on-click": "~/.config/waybar/scripts/usb.sh --menu"
     },
     "network": {
-      "format-wifi": "󰤨  {essid} ({signalStrength}%)",
-      "format-ethernet": "󰈀  Wired",
-      "format-disconnected": "󰤭  Disconnected",
+      "format-wifi": "{icon}",
+      "format-icons": [
+        "󰤯",
+        "󰤟",
+        "󰤢",
+        "󰤥",
+        "󰤨"
+      ],
+      "format-ethernet": "󰈁",
+      "format-disconnected": "󰤭",
       "tooltip-format": "{ifname}: {ipaddr}/{cidr}",
       "tooltip-format-wifi": "Wi-Fi: {essid} ({signalStrength}%)\nInterface: {ifname}\nIP: {ipaddr}/{cidr}",
       "tooltip-format-ethernet": "Ethernet: {ifname}\nIP: {ipaddr}/{cidr}",

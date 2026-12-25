@@ -125,6 +125,7 @@ window#waybar.hidden {
 /* ---- 网络 ---- */
 #network {
     color: @accent-sky;
+    font-size: 14px;
 }
 #network.disconnected {
     color: @accent-red;
