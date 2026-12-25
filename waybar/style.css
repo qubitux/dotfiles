@@ -44,7 +44,8 @@ window#waybar.hidden {
 
 /* ---- 通用模块样式 ---- */
 #custom-apps,
-#custom-bluetooth,
+#tray,
+#custom-tray-overflow,
 #custom-usb,
 #custom-theme,
 #backlight,
@@ -62,7 +63,8 @@ window#waybar.hidden {
 }
 
 #custom-apps:hover,
-#custom-bluetooth:hover,
+#tray:hover,
+#custom-tray-overflow:hover,
 #custom-usb:hover,
 #custom-theme:hover,
 #backlight:hover,
@@ -81,16 +83,30 @@ window#waybar.hidden {
     font-size: 15px;
 }
 
-/* ---- 蓝牙 ---- */
-#custom-bluetooth {
-    color: @accent-blue;
+/* ---- 系统托盘 ---- */
+#tray > .passive {
+    -gtk-icon-effect: dim;
 }
-#custom-bluetooth.off,
-#custom-bluetooth.disabled {
-    color: @subtext;
+#tray > .needs-attention {
+    -gtk-icon-effect: highlight;
+    background-color: @hover-bg;
+    border-radius: 6px;
 }
-#custom-bluetooth.connected {
-    color: @accent-green;
+
+/* ---- 托盘溢出下拉按钮 ---- */
+#custom-tray-overflow {
+    color: @accent-lavender;
+    padding: 0 8px;
+    font-size: 12px;
+    font-weight: bold;
+}
+#custom-tray-overflow.open {
+    background-color: @menu-selected-bg;
+    color: @menu-selected-text;
+}
+#custom-tray-overflow.empty {
+    padding: 0;
+    margin: 0;
 }
 
 /* ---- 屏幕背光 ---- */
@@ -188,7 +204,7 @@ tooltip label {
     padding: 8px 12px;
 }
 
-/* ---- 原生弹出菜单（电源 / 空白区 / 日历右键 GtkMenu） ---- */
+/* ---- 原生弹出菜单（电源 / 空白区 / 日历右键 / 托盘 GtkMenu） ---- */
 menu {
     background-color: transparent;
     background-image: linear-gradient(
@@ -223,6 +239,13 @@ menu menuitem:disabled label {
     color: @accent-green;
     font-weight: bold;
     opacity: 1.0;
+}
+
+#tray menu menuitem:disabled,
+#tray menu menuitem:disabled label {
+    color: @menu-subtext;
+    font-weight: normal;
+    opacity: 0.65;
 }
 
 menu separator {

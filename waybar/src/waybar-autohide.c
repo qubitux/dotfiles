@@ -38,6 +38,7 @@ typedef struct {
     char state_dir[512];
     char pid_file[560];
     char calendar_visible_file[560];
+    char tray_visible_file[560];
 
     GtkWidget *top_trigger;
     GtkWidget *leave_sensor;
@@ -60,6 +61,8 @@ static void init_paths(AutoHideApp *app) {
     snprintf(app->pid_file, sizeof(app->pid_file), "%s/autohide.pid", app->state_dir);
     snprintf(app->calendar_visible_file, sizeof(app->calendar_visible_file),
              "%s/calendar-panel.visible", app->state_dir);
+    snprintf(app->tray_visible_file, sizeof(app->tray_visible_file),
+             "%s/tray-panel.visible", app->state_dir);
 }
 
 static bool proc_running_exact(const char *name) {
@@ -74,8 +77,9 @@ static bool proc_running_exact(const char *name) {
 }
 
 static bool has_active_popup(AutoHideApp *app) {
-    /* Works seamlessly for both cold and resident calendar-panel modes. */
-    if (access(app->calendar_visible_file, F_OK) == 0) {
+    /* Works seamlessly for both cold and resident calendar-panel modes and tray overflow popup. */
+    if (access(app->calendar_visible_file, F_OK) == 0
+        || access(app->tray_visible_file, F_OK) == 0) {
         return true;
     }
     return proc_running_exact("rofi")

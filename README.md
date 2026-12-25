@@ -21,7 +21,7 @@
 | `wezterm` | `wezterm/wezterm.lua` | `~/.wezterm.lua` | copy | WezTerm 跨平台终端配置（Linux / macOS / Windows） |
 | `niri` | `niri/niri/{config.kdl,dms}` | `~/.config/niri/*` | symlink | Niri 合成器配置（`git subtree`） |
 | `hypr` | `hypr/hyprland.conf` | `~/.config/hypr/hyprland.conf` | symlink | Hyprland 配置 |
-| `waybar` | `waybar/{config,config-autohide.json,style.css,menus,calendar,themes,scripts}` | `~/.config/waybar/*`, `~/.local/state/waybar/theme.css` | symlink / create | Waybar 状态栏、C11 日历与自动隐藏配置、昼夜主题初始状态 |
+| `waybar` | `waybar/{config,config-autohide.json,style.css,menus,calendar,tray,themes,scripts}` | `~/.config/waybar/*`, `~/.local/state/waybar/theme.css` | symlink / create | Waybar 状态栏、C11 日历/托盘溢出/自动隐藏配置、昼夜主题初始状态 |
 | `rofi` | `waybar/rofi/{config.rasi,launcher.rasi,scripts}` | `~/.config/rofi/*`, `~/.local/state/waybar/rofi-theme.rasi` | symlink / create | Rofi 原生 Wayland 启动器与 Lua 分类引擎 |
 | `fuzzel` | `waybar/fuzzel/fuzzel.ini` | `~/.config/fuzzel/fuzzel.ini`, `~/.local/state/waybar/fuzzel-theme.ini` | symlink / create | Fuzzel 轻量启动器 |
 | `mako` | `mako/config` | `~/.config/mako/config` | symlink | Mako 通知配置 |
@@ -93,7 +93,7 @@ chezmoi forget ~/.config/hypr/hyprland.conf
   - Arch Linux：`sudo pacman -S rofi lua54`（即可启用左侧分类菜单；推荐可选安装 `lua54-filesystem` 开启零子进程扫描加速）
   - NixOS：已由 `nixos-config` 自动提供 `rofi` 与 `lua5.4` + `luafilesystem`
   - 分类菜单通过点击 Waybar 左上角图标（`~/.config/waybar/scripts/launcher.sh`）启动；直接执行 `rofi -show drun` 仅为无分类栏的基础模式
-- **编译 Waybar 原生 C11 辅助工具**（`waybar-calendar-panel` 与 `waybar-autohide`，安装至 `~/.local/bin/`）：
+- **编译 Waybar 原生 C11 辅助工具**（`waybar-calendar-panel`、`waybar-autohide` 与 `waybar-tray-panel`，安装至 `~/.local/bin/`）：
   ```bash
   # Arch / Ubuntu / Fedora（安装 gtk3、gtk-layer-shell、pkg-config、gcc 后）
   make -C waybar/src install
@@ -106,7 +106,7 @@ chezmoi forget ~/.config/hypr/hyprland.conf
   systemctl --user daemon-reload
   systemctl --user enable --now \
     gammastep.service mako.service swaybg.service swayidle.service udiskie.service \
-    waybar-theme.timer waybar-autohide-restore.service waybar-calendar-daemon.service
+    waybar-theme.timer waybar-autohide-restore.service waybar-calendar-daemon.service waybar-tray-daemon.service
   ```
 
 ## 新增配置

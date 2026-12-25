@@ -1,7 +1,7 @@
 {{- if and (eq .chezmoi.os "linux") (eq .profile "full") .desktop -}}
 #!/usr/bin/env bash
 # chezmoi post-apply 钩子：
-# 1. 在依赖齐全时自动编译安装 Waybar C11 工具（waybar-calendar-panel、waybar-autohide）到 ~/.local/bin
+# 1. 在依赖齐全时自动编译安装 Waybar C11 工具（waybar-calendar-panel、waybar-autohide、waybar-tray-panel）到 ~/.local/bin
 # 2. 同步 systemd --user 配置与当前会话 PATH（若已启用 systemd 模块）
 # 3. 检测 Waybar / Niri 桌面运行与编译依赖，缺失无法自动安装的系统包时给出明确提醒与安装命令
 
@@ -18,7 +18,7 @@ esac
 
 # ---- 1. 自动编译安装 Waybar C11 辅助工具 ----
 need_build=0
-for bin in waybar-calendar-panel waybar-autohide; do
+for bin in waybar-calendar-panel waybar-autohide waybar-tray-panel; do
     if [[ ! -x "$LOCAL_BIN/$bin" ]]; then
         need_build=1
         break
@@ -43,6 +43,15 @@ if (( need_build == 0 )) && [[ -d "$WAYBAR_SRC" ]]; then
     done
 fi
 
+if (( need_build == 0 )) && [[ -d "$WAYBAR_SRC" ]]; then
+    for src in "$WAYBAR_SRC/tray-panel.c" "$WAYBAR_SRC/Makefile"; do
+        if [[ -f "$src" && "$src" -nt "$LOCAL_BIN/waybar-tray-panel" ]]; then
+            need_build=1
+            break
+        fi
+    done
+fi
+
 missing_build=()
 built_c11=0
 
@@ -61,7 +70,7 @@ if (( need_build == 1 )) && [[ -f "$WAYBAR_SRC/Makefile" ]]; then
         printf '[dotfiles] 正在编译并安装 Waybar C11 工具到 %s ...\n' "$LOCAL_BIN"
         if make -C "$WAYBAR_SRC" install; then
             built_c11=1
-            printf '[dotfiles] 已安装: %s/waybar-calendar-panel, %s/waybar-autohide\n' "$LOCAL_BIN" "$LOCAL_BIN"
+            printf '[dotfiles] 已安装: %s/waybar-calendar-panel, %s/waybar-autohide, %s/waybar-tray-panel\n' "$LOCAL_BIN" "$LOCAL_BIN" "$LOCAL_BIN"
         else
             printf '[dotfiles] 警告: Waybar C11 工具编译失败，请手动执行: make -C %s install\n' "$WAYBAR_SRC" >&2
         fi
@@ -85,17 +94,39 @@ if (( SYSTEMD_ENABLED == 1 )) && command -v systemctl >/dev/null 2>&1; then
                 fi
             fi
         fi
+
+        if [[ -x "$LOCAL_BIN/waybar-tray-panel" ]] && [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+            if systemctl --user is-enabled -q waybar-tray-daemon.service 2>/dev/null; then
+                if (( built_c11 == 1 )) || ! systemctl --user is-active -q waybar-tray-daemon.service 2>/dev/null; then
+                    systemctl --user restart waybar-tray-daemon.service 2>/dev/null || true
+                fi
+            fi
+        fi
     fi
 fi
 
 # ---- 3. 检测桌面运行依赖与 C11 编译依赖，缺失时提醒 ----
+has_lua54() {
+    local bin ver
+    for bin in rofi-lua lua5.4 lua54 lua; do
+        if command -v "$bin" >/dev/null 2>&1; then
+            ver="$("$bin" -e 'io.write(_VERSION)' 2>/dev/null || true)"
+            if [[ "$ver" == "Lua 5.4" ]]; then
+                return 0
+            fi
+        fi
+    done
+    return 1
+}
+
 missing_core=()
 for cmd in waybar rofi fuzzel mako swaybg swayidle swaylock gammastep udiskie; do
     command -v "$cmd" >/dev/null 2>&1 || missing_core+=("$cmd")
 done
+has_lua54 || missing_core+=("lua5.4")
 
 missing_opt=()
-for cmd in brightnessctl playerctl blueman-manager nm-connection-editor lua; do
+for cmd in brightnessctl playerctl blueman-manager nm-connection-editor; do
     command -v "$cmd" >/dev/null 2>&1 || missing_opt+=("$cmd")
 done
 
@@ -128,6 +159,7 @@ map_pkg() {
                 gtk-layer-shell-0) echo "gtk-layer-shell" ;;
                 gio-unix-2.0) echo "glib2" ;;
                 blueman-manager) echo "blueman" ;;
+                lua5.4) echo "lua54" ;;
                 *) echo "$item" ;;
             esac
             ;;
@@ -140,7 +172,7 @@ map_pkg() {
                 mako) echo "mako-notifier" ;;
                 blueman-manager) echo "blueman" ;;
                 nm-connection-editor) echo "network-manager-gnome" ;;
-                lua) echo "lua5.4" ;;
+                lua5.4) echo "lua5.4" ;;
                 *) echo "$item" ;;
             esac
             ;;
@@ -153,6 +185,7 @@ map_pkg() {
                 gio-unix-2.0) echo "glib2-devel" ;;
                 blueman-manager) echo "blueman" ;;
                 nm-connection-editor) echo "nm-connection-editor" ;;
+                lua5.4) echo "lua" ;;
                 *) echo "$item" ;;
             esac
             ;;

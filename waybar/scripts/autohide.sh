@@ -53,10 +53,27 @@ stop_waybar() {
     fi
 }
 
+ensure_tray_daemon() {
+    if ! command -v waybar-tray-panel >/dev/null 2>&1; then
+        return 0
+    fi
+    if ! pgrep -f '[w]aybar-tray-panel --daemon' >/dev/null 2>&1; then
+        setsid -f waybar-tray-panel --daemon </dev/null >/dev/null 2>&1
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            if pgrep -f '[w]aybar-tray-panel --daemon' >/dev/null 2>&1; then
+                break
+            fi
+            sleep 0.03
+        done
+        sleep 0.08
+    fi
+}
+
 start_autohide() {
     printf '1\n' > "$STATE_FILE"
     stop_daemon
     stop_waybar
+    ensure_tray_daemon
 
     if [[ -f "$AUTOHIDE_CFG" ]]; then
         setsid -f waybar -c "$AUTOHIDE_CFG" </dev/null >/dev/null 2>&1
@@ -80,6 +97,7 @@ start_pinned() {
     printf '0\n' > "$STATE_FILE"
     stop_daemon
     stop_waybar
+    ensure_tray_daemon
     setsid -f waybar </dev/null >/dev/null 2>&1
 }
 

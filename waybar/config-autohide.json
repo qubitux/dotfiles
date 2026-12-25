@@ -17,15 +17,16 @@
     "reload_style_on_change": true,
     "modules-left": [
       "custom/apps",
-      "custom/bluetooth",
+      "mpris",
       "custom/spacer-left"
     ],
     "modules-center": [
-      "clock",
-      "mpris"
+      "clock"
     ],
     "modules-right": [
       "custom/spacer-right",
+      "tray",
+      "custom/tray-overflow",
       "backlight",
       "custom/usb",
       "network",
@@ -66,13 +67,17 @@
       "tooltip-format": "Application Launcher",
       "on-click": "~/.config/waybar/scripts/launcher.sh"
     },
-    "custom/bluetooth": {
-      "exec": "~/.config/waybar/scripts/bluetooth.sh",
+    "tray": {
+      "icon-size": 16,
+      "spacing": 8,
+      "show-passive-items": true
+    },
+    "custom/tray-overflow": {
+      "exec": "waybar-tray-panel --watch",
       "return-type": "json",
-      "interval": 15,
       "format": "{}",
-      "on-click": "~/.config/waybar/scripts/bluetooth.sh --toggle",
-      "on-click-right": "blueman-manager"
+      "on-click": "waybar-tray-panel --toggle",
+      "tooltip": true
     },
     "custom/usb": {
       "exec": "~/.config/waybar/scripts/usb.sh",

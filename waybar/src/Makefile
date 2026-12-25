@@ -7,7 +7,7 @@ LIBS   := $(shell pkg-config --libs $(PKGS)) -lm
 
 .PHONY: all install clean
 
-all: waybar-calendar-panel waybar-autohide
+all: waybar-calendar-panel waybar-autohide waybar-tray-panel
 
 waybar-calendar-panel: calendar-panel.c lunar.h
 	$(CC) $(CFLAGS) -o $@ calendar-panel.c $(LIBS)
@@ -15,9 +15,12 @@ waybar-calendar-panel: calendar-panel.c lunar.h
 waybar-autohide: waybar-autohide.c
 	$(CC) $(CFLAGS) -o $@ waybar-autohide.c $(LIBS)
 
+waybar-tray-panel: tray-panel.c
+	$(CC) $(CFLAGS) -o $@ tray-panel.c $(LIBS)
+
 install: all
 	install -d "$(BINDIR)"
-	install -m 755 waybar-calendar-panel waybar-autohide "$(BINDIR)/"
+	install -m 755 waybar-calendar-panel waybar-autohide waybar-tray-panel "$(BINDIR)/"
 
 clean:
-	rm -f waybar-calendar-panel waybar-autohide
+	rm -f waybar-calendar-panel waybar-autohide waybar-tray-panel

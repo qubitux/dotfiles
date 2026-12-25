@@ -1,0 +1,173 @@
+/* 托盘溢出下拉面板样式（自动拼接 ~/.local/state/waybar/theme.css 的昼夜色标） */
+
+window.tray-panel-window {
+    background-color: transparent;
+}
+
+.tray-card {
+    background-color: transparent;
+    background-image: linear-gradient(
+        135deg,
+        @panel-bg-start 0%,
+        @panel-bg-mid 50%,
+        @panel-bg-end 100%
+    );
+    color: @text;
+    border: 1px solid @bar-border;
+    border-radius: 14px;
+    box-shadow: inset 0 1px 0 0 @bar-highlight, 0 10px 28px @bar-shadow;
+    padding: 10px 10px 12px 10px;
+    margin: 0px 8px 10px 8px;
+    font-family: "JetBrainsMono Nerd Font", "Noto Sans CJK SC", sans-serif;
+}
+
+.tray-header {
+    padding: 2px 6px 6px 6px;
+}
+
+.tray-header-title {
+    color: @subtext;
+    font-size: 11px;
+    font-weight: bold;
+}
+
+.tray-header-count {
+    color: @accent-lavender;
+    background-color: @panel-card-bg;
+    border: 1px solid @panel-card-border;
+    border-radius: 6px;
+    padding: 1px 7px;
+    font-size: 11px;
+    font-weight: bold;
+}
+
+.tray-sep {
+    background-color: @panel-card-border;
+    min-height: 1px;
+    margin: 2px 4px 6px 4px;
+}
+
+.tray-list {
+    padding: 0;
+}
+
+.tray-row {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    padding: 4px 6px;
+    margin: 2px 0;
+    transition: background-color 0.15s, border-color 0.15s;
+}
+
+.tray-row:hover {
+    background-color: @menu-selected-bg;
+    border-color: @menu-selected-border;
+}
+
+.tray-row-main {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    padding: 2px 4px;
+    min-height: 0;
+    min-width: 0;
+}
+
+.tray-row-main:hover,
+.tray-row-main:focus,
+.tray-row-main:active {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+}
+
+.tray-row-icon {
+    margin-right: 4px;
+}
+
+.tray-row-fallback-icon {
+    color: @accent-lavender;
+    font-size: 16px;
+    min-width: 20px;
+    min-height: 20px;
+}
+
+.tray-row-title {
+    color: @menu-text;
+    font-size: 13px;
+}
+
+.tray-row-sub {
+    color: @subtext;
+    font-size: 11px;
+}
+
+.tray-row-menu-btn {
+    background-color: transparent;
+    background-image: none;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    color: @subtext;
+    padding: 2px 7px;
+    min-width: 0;
+    min-height: 0;
+    box-shadow: none;
+    font-size: 13px;
+}
+
+.tray-row-menu-btn:hover {
+    background-color: @hover-bg;
+    border-color: @panel-card-border;
+    color: @text;
+}
+
+.tray-empty {
+    color: @subtext;
+    font-size: 12px;
+    padding: 12px 16px;
+}
+
+/* ---- 托盘应用右键 DBusMenu（与 Waybar 原生菜单同源毛玻璃配色） ---- */
+menu {
+    background-color: transparent;
+    background-image: linear-gradient(
+        135deg,
+        @panel-bg-start 0%,
+        @panel-bg-mid 50%,
+        @panel-bg-end 100%
+    );
+    color: @menu-text;
+    border: 1px solid @menu-border;
+    border-radius: 12px;
+    box-shadow: inset 0 1px 0 0 @bar-highlight, 0 6px 18px @bar-shadow;
+    padding: 6px;
+}
+
+menu menuitem {
+    padding: 7px 14px;
+    margin: 2px 0;
+    border-radius: 8px;
+    color: @menu-text;
+    font-family: "JetBrainsMono Nerd Font", "Noto Sans CJK SC", sans-serif;
+    font-size: 13px;
+}
+
+menu menuitem:hover {
+    background-color: @menu-selected-bg;
+    color: @menu-selected-text;
+}
+
+menu menuitem:disabled,
+menu menuitem:disabled label {
+    color: @menu-subtext;
+    opacity: 0.65;
+}
+
+menu separator {
+    background-color: @menu-border;
+    min-height: 1px;
+    margin: 4px 8px;
+}
