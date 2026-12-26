@@ -288,7 +288,7 @@ case "$distro" in
 esac
 
 if (( ${#missing_build[@]} > 0 )); then
-    printf '\n  安装完成后重新运行 `chezmoi apply`，将自动编译安装 waybar-calendar-panel 与 waybar-autohide 到 ~/.local/bin。\n' >&2
+    printf '\n  安装完成后重新运行 `chezmoi apply`，将自动编译安装 waybar-calendar-panel、waybar-autohide 与 waybar-tray-panel 到 ~/.local/bin。\n' >&2
 fi
 printf '============================================================\n\n' >&2
 {{- end -}}
