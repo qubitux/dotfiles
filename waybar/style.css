@@ -52,7 +52,7 @@ window#waybar.hidden {
 #network,
 #memory,
 #clock,
-#mpris,
+#custom-mpris,
 #pulseaudio,
 #custom-power {
     padding: 0 10px;
@@ -71,7 +71,7 @@ window#waybar.hidden {
 #network:hover,
 #memory:hover,
 #clock:hover,
-#mpris:hover,
+#custom-mpris:hover,
 #pulseaudio:hover,
 #custom-power:hover {
     background-color: @hover-bg;
@@ -137,15 +137,21 @@ window#waybar.hidden {
 }
 
 /* ---- 媒体播放 ---- */
-#mpris {
+#custom-mpris {
     color: @accent-mauve;
     background-color: @panel-card-bg;
     border: 1px solid @panel-card-border;
     margin: 4px 4px;
     padding: 0 10px;
 }
-#mpris.paused {
+#custom-mpris.paused {
     color: @subtext;
+}
+#custom-mpris.empty {
+    padding: 0;
+    margin: 0;
+    border: none;
+    background: transparent;
 }
 
 /* ---- 时钟 ---- */

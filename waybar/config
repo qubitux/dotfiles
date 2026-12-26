@@ -13,7 +13,7 @@
     "reload_style_on_change": true,
     "modules-left": [
       "custom/apps",
-      "mpris",
+      "custom/mpris",
       "custom/spacer-left"
     ],
     "modules-center": [
@@ -104,32 +104,12 @@
       "format": "󰍛  {used:0.1f}/{total:0.1f} GiB",
       "tooltip-format": "Memory Usage: {percentage}% ({used:0.1f}/{total:0.1f} GiB)"
     },
-    "mpris": {
-      "format": "{player_icon}  {dynamic}",
-      "format-paused": "{status_icon}  <i>{dynamic}</i>",
-      "player-icons": {
-        "default": "󰎈",
-        "chromium": "",
-        "chrome": "",
-        "google-chrome": "",
-        "firefox": "",
-        "spotify": "",
-        "elisa": "󰝚",
-        "mpv": "",
-        "vlc": "󰕼"
-      },
-      "status-icons": {
-        "paused": "󰏤",
-        "playing": "󰐊"
-      },
-      "dynamic-order": [
-        "title",
-        "artist"
-      ],
-      "dynamic-separator": " - ",
-      "title-len": 28,
-      "artist-len": 18,
-      "tooltip-format": "{player} ({status})\n{title}\n{artist}\n{album}",
+    "custom/mpris": {
+      "exec": "~/.config/waybar/scripts/mpris.sh",
+      "return-type": "json",
+      "format": "{}",
+      "escape": false,
+      "tooltip": true,
       "on-click": "playerctl play-pause",
       "on-click-right": "playerctl next",
       "on-click-middle": "playerctl previous",
