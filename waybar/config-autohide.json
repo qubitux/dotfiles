@@ -143,7 +143,7 @@
     "clock": {
       "interval": 1,
       "format": "󰥔  {:%m-%d %a %H:%M}",
-      "tooltip-format": "{:%Y-%m-%d %A %H:%M:%S}\nLeft-click: Lunar Calendar & Media\nRight-click: Menu (Google Calendar)",
+      "tooltip-format": "{:%Y-%m-%d %A %H:%M:%S}\nLeft-click: Lunar Calendar &amp; Media\nRight-click: Menu (Google Calendar)",
       "on-click": "waybar-calendar-panel",
       "menu": "on-click-right",
       "menu-file": "$HOME/.config/waybar/menus/clock_menu.xml",
