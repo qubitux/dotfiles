@@ -17,6 +17,8 @@
     "reload_style_on_change": true,
     "modules-left": [
       "custom/apps",
+      "niri/workspaces",
+      "custom/workspaces-overflow",
       "custom/mpris",
       "custom/spacer-left"
     ],
@@ -66,6 +68,20 @@
       "tooltip": true,
       "tooltip-format": "Application Launcher",
       "on-click": "~/.config/waybar/scripts/launcher.sh"
+    },
+    "niri/workspaces": {
+      "format": "{value}",
+      "workspace-taskbar": {
+        "enable": true,
+        "icon-size": 16
+      }
+    },
+    "custom/workspaces-overflow": {
+      "exec": "waybar-workspaces-panel --watch",
+      "return-type": "json",
+      "format": "{}",
+      "on-click": "waybar-workspaces-panel --toggle",
+      "tooltip": true
     },
     "tray": {
       "icon-size": 16,

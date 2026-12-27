@@ -1,7 +1,7 @@
 {{- if and (eq .chezmoi.os "linux") (eq .profile "full") .desktop -}}
 #!/usr/bin/env bash
 # chezmoi post-apply 钩子：
-# 1. 在依赖齐全时自动编译安装 Waybar C11 工具（waybar-calendar-panel、waybar-autohide、waybar-tray-panel）到 ~/.local/bin
+# 1. 在依赖齐全时自动编译安装 Waybar C11 工具（waybar-calendar-panel、waybar-autohide、waybar-tray-panel、waybar-workspaces-panel）到 ~/.local/bin
 # 2. 同步 systemd --user 配置与当前会话 PATH（若已启用 systemd 模块）
 # 3. 检测 Waybar / Niri 桌面运行与编译依赖，缺失无法自动安装的系统包时给出明确提醒与安装命令
 
@@ -18,7 +18,7 @@ esac
 
 # ---- 1. 自动编译安装 Waybar C11 辅助工具 ----
 need_build=0
-for bin in waybar-calendar-panel waybar-autohide waybar-tray-panel; do
+for bin in waybar-calendar-panel waybar-autohide waybar-tray-panel waybar-workspaces-panel; do
     if [[ ! -x "$LOCAL_BIN/$bin" ]]; then
         need_build=1
         break
@@ -52,6 +52,15 @@ if (( need_build == 0 )) && [[ -d "$WAYBAR_SRC" ]]; then
     done
 fi
 
+if (( need_build == 0 )) && [[ -d "$WAYBAR_SRC" ]]; then
+    for src in "$WAYBAR_SRC/workspaces-panel.c" "$WAYBAR_SRC/Makefile"; do
+        if [[ -f "$src" && "$src" -nt "$LOCAL_BIN/waybar-workspaces-panel" ]]; then
+            need_build=1
+            break
+        fi
+    done
+fi
+
 missing_build=()
 built_c11=0
 
@@ -70,7 +79,7 @@ if (( need_build == 1 )) && [[ -f "$WAYBAR_SRC/Makefile" ]]; then
         printf '[dotfiles] 正在编译并安装 Waybar C11 工具到 %s ...\n' "$LOCAL_BIN"
         if make -C "$WAYBAR_SRC" install; then
             built_c11=1
-            printf '[dotfiles] 已安装: %s/waybar-calendar-panel, %s/waybar-autohide, %s/waybar-tray-panel\n' "$LOCAL_BIN" "$LOCAL_BIN" "$LOCAL_BIN"
+            printf '[dotfiles] 已安装: %s/waybar-calendar-panel, %s/waybar-autohide, %s/waybar-tray-panel, %s/waybar-workspaces-panel\n' "$LOCAL_BIN" "$LOCAL_BIN" "$LOCAL_BIN" "$LOCAL_BIN"
         else
             printf '[dotfiles] 警告: Waybar C11 工具编译失败，请手动执行: make -C %s install\n' "$WAYBAR_SRC" >&2
         fi
@@ -99,6 +108,14 @@ if (( SYSTEMD_ENABLED == 1 )) && command -v systemctl >/dev/null 2>&1; then
             if systemctl --user is-enabled -q waybar-tray-daemon.service 2>/dev/null; then
                 if (( built_c11 == 1 )) || ! systemctl --user is-active -q waybar-tray-daemon.service 2>/dev/null; then
                     systemctl --user restart waybar-tray-daemon.service 2>/dev/null || true
+                fi
+            fi
+        fi
+
+        if [[ -x "$LOCAL_BIN/waybar-workspaces-panel" ]] && [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+            if systemctl --user is-enabled -q waybar-workspaces-daemon.service 2>/dev/null; then
+                if (( built_c11 == 1 )) || ! systemctl --user is-active -q waybar-workspaces-daemon.service 2>/dev/null; then
+                    systemctl --user restart waybar-workspaces-daemon.service 2>/dev/null || true
                 fi
             fi
         fi

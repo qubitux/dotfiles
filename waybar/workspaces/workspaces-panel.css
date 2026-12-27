@@ -1,0 +1,315 @@
+/* 工作区窗口管理与拖放面板样式（自动拼接 ~/.local/state/waybar/theme.css 的昼夜色标） */
+
+window.ws-panel-window {
+    background-color: transparent;
+}
+
+.ws-card {
+    background-color: transparent;
+    background-image: linear-gradient(
+        135deg,
+        @panel-bg-start 0%,
+        @panel-bg-mid 50%,
+        @panel-bg-end 100%
+    );
+    color: @text;
+    border: 1px solid @bar-border;
+    border-radius: 14px;
+    box-shadow: inset 0 1px 0 0 @bar-highlight, 0 10px 28px @bar-shadow;
+    padding: 10px 10px 12px 10px;
+    margin: 0px 8px 10px 8px;
+    font-family: "JetBrainsMono Nerd Font", "Noto Sans CJK SC", sans-serif;
+}
+
+.ws-header {
+    padding: 2px 6px 4px 6px;
+}
+
+.ws-header-title {
+    color: @text;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+.ws-header-hint {
+    color: @subtext;
+    font-size: 10px;
+}
+
+.ws-header-hint.active {
+    color: @accent-blue;
+    font-weight: bold;
+}
+
+/* ---- 工作区切换标签栏 ---- */
+.ws-tabs {
+    padding: 2px 4px 4px 4px;
+}
+
+.ws-tab-btn {
+    background-color: @panel-card-bg;
+    background-image: none;
+    border: 1px solid @panel-card-border;
+    border-radius: 7px;
+    box-shadow: none;
+    color: @subtext;
+    padding: 2px 9px;
+    min-height: 0;
+    min-width: 0;
+    font-size: 11px;
+    font-weight: bold;
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.ws-tab-btn:hover {
+    background-color: @hover-bg;
+    color: @text;
+}
+
+.ws-tab-btn.has-overflow {
+    color: @accent-lavender;
+}
+
+.ws-tab-btn.active {
+    background-color: @menu-selected-bg;
+    border-color: @menu-selected-border;
+    color: @menu-selected-text;
+}
+
+.ws-sep {
+    background-color: @panel-card-border;
+    min-height: 1px;
+    margin: 2px 4px 4px 4px;
+}
+
+/* ---- 顶栏显示区 / 隐藏区（拖放目标区域） ---- */
+.ws-zone {
+    background-color: transparent;
+    border: 1px dashed transparent;
+    border-radius: 10px;
+    padding: 4px 4px 5px 4px;
+    transition: background-color 0.15s, border-color 0.15s;
+}
+
+.ws-zone.drop-target {
+    background-color: @menu-selected-bg;
+    border-color: @menu-selected-border;
+}
+
+.ws-section-hdr {
+    padding: 2px 6px 4px 6px;
+}
+
+.ws-section-title {
+    color: @subtext;
+    font-size: 11px;
+    font-weight: bold;
+}
+
+.ws-section-title.pinned {
+    color: @accent-blue;
+}
+
+.ws-header-count {
+    color: @accent-lavender;
+    background-color: @panel-card-bg;
+    border: 1px solid @panel-card-border;
+    border-radius: 6px;
+    padding: 1px 7px;
+    font-size: 11px;
+    font-weight: bold;
+}
+
+/* ---- 单工作区图标上限调节器 (- / 上限 N / +) ---- */
+.ws-stepper {
+    background-color: @panel-card-bg;
+    border: 1px solid @panel-card-border;
+    border-radius: 7px;
+    padding: 0 2px;
+    margin-right: 4px;
+}
+
+.ws-step-btn {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    border-radius: 5px;
+    color: @subtext;
+    padding: 0 5px;
+    min-width: 0;
+    min-height: 0;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+.ws-step-btn:hover {
+    background-color: @hover-bg;
+    color: @text;
+}
+
+.ws-limit-lbl {
+    color: @subtext;
+    font-size: 10px;
+    padding: 0 3px;
+}
+
+.ws-list {
+    padding: 0;
+}
+
+.ws-drop-hint {
+    color: @subtext;
+    background-color: @panel-card-bg;
+    border: 1px dashed @panel-card-border;
+    border-radius: 8px;
+    font-size: 11px;
+    padding: 10px 10px;
+    margin: 2px 2px;
+}
+
+/* ---- 窗口条目与拖放状态 ---- */
+.ws-row {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    padding: 3px 5px;
+    margin: 2px 0;
+    transition: background-color 0.15s, border-color 0.15s, opacity 0.15s;
+}
+
+.ws-row-pinned {
+    background-color: @panel-card-bg;
+    border-color: @panel-card-border;
+}
+
+.ws-row-focused {
+    border-color: @menu-selected-border;
+}
+
+.ws-row:hover {
+    background-color: @menu-selected-bg;
+    border-color: @menu-selected-border;
+}
+
+.ws-row.dragging {
+    opacity: 0.45;
+    border: 1px dashed @accent-blue;
+}
+
+.ws-row.drop-before {
+    border-top: 2px solid @accent-blue;
+}
+
+.ws-row.drop-after {
+    border-bottom: 2px solid @accent-blue;
+}
+
+.ws-row-main {
+    background-color: transparent;
+    padding: 2px 2px;
+}
+
+.ws-row-inner {
+    padding: 1px 2px;
+}
+
+.ws-drag-grip {
+    color: @subtext;
+    font-size: 12px;
+    opacity: 0.55;
+    padding-right: 2px;
+}
+
+.ws-row:hover .ws-drag-grip {
+    color: @accent-lavender;
+    opacity: 1.0;
+}
+
+.ws-row-icon {
+    margin-right: 2px;
+}
+
+.ws-row-fallback-icon {
+    color: @accent-lavender;
+    font-size: 16px;
+    min-width: 20px;
+    min-height: 20px;
+}
+
+.ws-row-title {
+    color: @menu-text;
+    font-size: 13px;
+}
+
+.ws-row-sub {
+    color: @subtext;
+    font-size: 11px;
+}
+
+.ws-row-pin-btn,
+.ws-row-close-btn {
+    background-color: transparent;
+    background-image: none;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    color: @subtext;
+    padding: 2px 6px;
+    min-width: 0;
+    min-height: 0;
+    box-shadow: none;
+    font-size: 12px;
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.ws-row-pin-btn.pinned {
+    color: @accent-blue;
+}
+
+.ws-row-pin-btn:hover {
+    background-color: @hover-bg;
+    border-color: @panel-card-border;
+    color: @text;
+}
+
+.ws-row-close-btn:hover {
+    background-color: alpha(@accent-red, 0.18);
+    border-color: alpha(@accent-red, 0.45);
+    color: @accent-red;
+}
+
+/* ---- 右键上下文菜单 ---- */
+menu {
+    background-color: transparent;
+    background-image: linear-gradient(
+        135deg,
+        @panel-bg-start 0%,
+        @panel-bg-mid 50%,
+        @panel-bg-end 100%
+    );
+    color: @menu-text;
+    border: 1px solid @menu-border;
+    border-radius: 12px;
+    box-shadow: inset 0 1px 0 0 @bar-highlight, 0 6px 18px @bar-shadow;
+    padding: 6px;
+}
+
+menu menuitem {
+    padding: 7px 14px;
+    margin: 2px 0;
+    border-radius: 8px;
+    color: @menu-text;
+    font-family: "JetBrainsMono Nerd Font", "Noto Sans CJK SC", sans-serif;
+    font-size: 13px;
+}
+
+menu menuitem:hover {
+    background-color: @menu-selected-bg;
+    color: @menu-selected-text;
+}
+
+menu separator {
+    background-color: @menu-border;
+    min-height: 1px;
+    margin: 4px 8px;
+}

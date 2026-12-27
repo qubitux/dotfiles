@@ -44,6 +44,7 @@ window#waybar.hidden {
 
 /* ---- 通用模块样式 ---- */
 #custom-apps,
+#custom-workspaces-overflow,
 #tray,
 #custom-tray-overflow,
 #custom-usb,
@@ -63,6 +64,7 @@ window#waybar.hidden {
 }
 
 #custom-apps:hover,
+#custom-workspaces-overflow:hover,
 #tray:hover,
 #custom-tray-overflow:hover,
 #custom-usb:hover,
@@ -81,6 +83,117 @@ window#waybar.hidden {
 #custom-apps {
     color: @accent-blue;
     font-size: 15px;
+}
+
+/* ---- Niri 工作区与窗口图标 ---- */
+#workspaces {
+    background-color: @panel-card-bg;
+    border: 1px solid @panel-card-border;
+    border-radius: 9px;
+    margin: 3px 2px;
+    padding: 0 3px;
+}
+
+#workspaces button.niri-workspace {
+    background-color: transparent;
+    background-image: none;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    box-shadow: none;
+    text-shadow: none;
+    color: @text;
+    padding: 0 7px;
+    margin: 2px 2px;
+    min-height: 0;
+    min-width: 0;
+    font-weight: 600;
+    transition: background-color 0.2s, border-color 0.2s, color 0.2s;
+}
+
+#workspaces button.niri-workspace:hover {
+    background-color: @hover-bg;
+    color: @text;
+}
+
+#workspaces button.niri-workspace.active {
+    background-color: @hover-bg;
+    border-color: @panel-card-border;
+    color: @text;
+}
+
+#workspaces button.niri-workspace.focused {
+    background-color: @menu-selected-bg;
+    border-color: @menu-selected-border;
+    color: @menu-selected-text;
+}
+
+#workspaces button.niri-workspace.urgent {
+    background-color: alpha(@accent-red, 0.22);
+    border-color: alpha(@accent-red, 0.55);
+    color: @accent-red;
+}
+
+#workspaces button.niri-workspace.empty {
+    color: @subtext;
+    opacity: 0.65;
+}
+
+#workspaces button.niri-workspace.empty:hover,
+#workspaces button.niri-workspace.empty.focused {
+    opacity: 1.0;
+}
+
+#workspaces button.niri-workspace.empty.focused {
+    color: @menu-selected-text;
+}
+
+#workspaces button .niri-taskbar-btn {
+    background-color: transparent;
+    background-image: none;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    box-shadow: none;
+    text-shadow: none;
+    padding: 1px 3px;
+    margin: 0 1px;
+    min-height: 0;
+    min-width: 0;
+    opacity: 0.78;
+    transition: background-color 0.15s, border-color 0.15s, opacity 0.15s;
+}
+
+#workspaces button .niri-taskbar-btn:first-child {
+    margin-left: 5px;
+}
+
+#workspaces button .niri-taskbar-btn:hover {
+    background-color: @hover-bg;
+    opacity: 1.0;
+}
+
+#workspaces button .niri-taskbar-btn.focused {
+    background-color: @panel-card-bg;
+    border-color: @menu-selected-border;
+    opacity: 1.0;
+}
+
+/* ---- 工作区窗口溢出下拉按钮 ---- */
+#custom-workspaces-overflow {
+    color: @accent-lavender;
+    padding: 0 8px;
+    font-size: 12px;
+    font-weight: bold;
+}
+#custom-workspaces-overflow.all-visible {
+    color: @subtext;
+}
+#custom-workspaces-overflow.open {
+    background-color: @menu-selected-bg;
+    color: @menu-selected-text;
+}
+#custom-workspaces-overflow.empty {
+    padding: 0;
+    margin: 0;
 }
 
 /* ---- 系统托盘 ---- */

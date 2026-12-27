@@ -69,16 +69,46 @@ ensure_tray_daemon() {
     fi
 }
 
+ensure_workspaces_daemon() {
+    if ! command -v waybar-workspaces-panel >/dev/null 2>&1; then
+        return 0
+    fi
+    local proxy_sock
+    proxy_sock="$(waybar-workspaces-panel --proxy-socket 2>/dev/null || true)"
+    if ! pgrep -f '[w]aybar-workspaces-panel --daemon' >/dev/null 2>&1; then
+        setsid -f waybar-workspaces-panel --daemon </dev/null >/dev/null 2>&1
+        for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+            if [[ -n "$proxy_sock" && -S "$proxy_sock" ]]; then
+                break
+            fi
+            sleep 0.04
+        done
+    fi
+}
+
+launch_waybar() {
+    local proxy_sock=""
+    if command -v waybar-workspaces-panel >/dev/null 2>&1; then
+        proxy_sock="$(waybar-workspaces-panel --proxy-socket 2>/dev/null || true)"
+    fi
+    if [[ -n "$proxy_sock" && -S "$proxy_sock" ]]; then
+        NIRI_SOCKET="$proxy_sock" setsid -f waybar "$@" </dev/null >/dev/null 2>&1
+    else
+        setsid -f waybar "$@" </dev/null >/dev/null 2>&1
+    fi
+}
+
 start_autohide() {
     printf '1\n' > "$STATE_FILE"
     stop_daemon
     stop_waybar
     ensure_tray_daemon
+    ensure_workspaces_daemon
 
     if [[ -f "$AUTOHIDE_CFG" ]]; then
-        setsid -f waybar -c "$AUTOHIDE_CFG" </dev/null >/dev/null 2>&1
+        launch_waybar -c "$AUTOHIDE_CFG"
     else
-        setsid -f waybar </dev/null >/dev/null 2>&1
+        launch_waybar
     fi
 
     for _ in $(seq 1 20); do
@@ -98,7 +128,8 @@ start_pinned() {
     stop_daemon
     stop_waybar
     ensure_tray_daemon
-    setsid -f waybar </dev/null >/dev/null 2>&1
+    ensure_workspaces_daemon
+    launch_waybar
 }
 
 is_enabled() {

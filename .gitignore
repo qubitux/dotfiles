@@ -15,3 +15,4 @@ zshrc.local
 waybar/src/waybar-calendar-panel
 waybar/src/waybar-autohide
 waybar/src/waybar-tray-panel
+waybar/src/waybar-workspaces-panel
