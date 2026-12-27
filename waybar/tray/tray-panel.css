@@ -1,4 +1,4 @@
-/* 托盘溢出下拉面板样式（自动拼接 ~/.local/state/waybar/theme.css 的昼夜色标） */
+/* 托盘应用管理与拖放固定面板样式（自动拼接 ~/.local/state/waybar/theme.css 的昼夜色标） */
 
 window.tray-panel-window {
     background-color: transparent;
@@ -22,12 +22,22 @@ window.tray-panel-window {
 }
 
 .tray-header {
-    padding: 2px 6px 6px 6px;
+    padding: 2px 6px 4px 6px;
 }
 
 .tray-header-title {
+    color: @text;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+.tray-header-hint {
     color: @subtext;
-    font-size: 11px;
+    font-size: 10px;
+}
+
+.tray-header-hint.active {
+    color: @accent-blue;
     font-weight: bold;
 }
 
@@ -44,20 +54,64 @@ window.tray-panel-window {
 .tray-sep {
     background-color: @panel-card-border;
     min-height: 1px;
-    margin: 2px 4px 6px 4px;
+    margin: 2px 4px 4px 4px;
+}
+
+/* ---- 顶栏显示区 / 隐藏区（拖放目标区域） ---- */
+.tray-zone {
+    background-color: transparent;
+    border: 1px dashed transparent;
+    border-radius: 10px;
+    padding: 4px 4px 5px 4px;
+    transition: background-color 0.15s, border-color 0.15s;
+}
+
+.tray-zone.drop-target {
+    background-color: @menu-selected-bg;
+    border-color: @menu-selected-border;
+}
+
+.tray-section-hdr {
+    padding: 2px 6px 4px 6px;
+}
+
+.tray-section-title {
+    color: @subtext;
+    font-size: 11px;
+    font-weight: bold;
+}
+
+.tray-section-title.pinned {
+    color: @accent-blue;
 }
 
 .tray-list {
     padding: 0;
 }
 
+.tray-drop-hint {
+    color: @subtext;
+    background-color: @panel-card-bg;
+    border: 1px dashed @panel-card-border;
+    border-radius: 8px;
+    font-size: 11px;
+    padding: 10px 10px;
+    margin: 2px 2px;
+}
+
+/* ---- 应用条目与拖放状态 ---- */
 .tray-row {
     background-color: transparent;
     border: 1px solid transparent;
     border-radius: 10px;
-    padding: 4px 6px;
+    padding: 3px 5px;
     margin: 2px 0;
-    transition: background-color 0.15s, border-color 0.15s;
+    transition: background-color 0.15s, border-color 0.15s, opacity 0.15s;
+}
+
+.tray-row-pinned {
+    background-color: @panel-card-bg;
+    border-color: @panel-card-border;
 }
 
 .tray-row:hover {
@@ -65,27 +119,42 @@ window.tray-panel-window {
     border-color: @menu-selected-border;
 }
 
-.tray-row-main {
-    background-color: transparent;
-    background-image: none;
-    border: none;
-    box-shadow: none;
-    padding: 2px 4px;
-    min-height: 0;
-    min-width: 0;
+.tray-row.dragging {
+    opacity: 0.45;
+    border: 1px dashed @accent-blue;
 }
 
-.tray-row-main:hover,
-.tray-row-main:focus,
-.tray-row-main:active {
+.tray-row.drop-before {
+    border-top: 2px solid @accent-blue;
+}
+
+.tray-row.drop-after {
+    border-bottom: 2px solid @accent-blue;
+}
+
+.tray-row-main {
     background-color: transparent;
-    background-image: none;
-    border: none;
-    box-shadow: none;
+    padding: 2px 2px;
+}
+
+.tray-row-inner {
+    padding: 1px 2px;
+}
+
+.tray-drag-grip {
+    color: @subtext;
+    font-size: 12px;
+    opacity: 0.55;
+    padding-right: 2px;
+}
+
+.tray-row:hover .tray-drag-grip {
+    color: @accent-lavender;
+    opacity: 1.0;
 }
 
 .tray-row-icon {
-    margin-right: 4px;
+    margin-right: 2px;
 }
 
 .tray-row-fallback-icon {
@@ -105,29 +174,40 @@ window.tray-panel-window {
     font-size: 11px;
 }
 
+.tray-row-pin-btn,
 .tray-row-menu-btn {
     background-color: transparent;
     background-image: none;
     border: 1px solid transparent;
     border-radius: 7px;
     color: @subtext;
-    padding: 2px 7px;
+    padding: 2px 6px;
     min-width: 0;
     min-height: 0;
     box-shadow: none;
-    font-size: 13px;
+    font-size: 12px;
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
 }
 
+.tray-row-pin-btn.pinned {
+    color: @accent-blue;
+}
+
+.tray-row-pin-btn:hover,
 .tray-row-menu-btn:hover {
     background-color: @hover-bg;
     border-color: @panel-card-border;
     color: @text;
 }
 
-.tray-empty {
-    color: @subtext;
-    font-size: 12px;
-    padding: 12px 16px;
+/* ---- 跟随指针的悬浮拖动预览卡片 ---- */
+.tray-drag-ghost {
+    background-color: @menu-bg;
+    border: 1px solid @accent-blue;
+    border-radius: 10px;
+    box-shadow: 0 6px 18px @bar-shadow;
+    padding: 6px 10px;
+    opacity: 0.94;
 }
 
 /* ---- 托盘应用右键 DBusMenu（与 Waybar 原生菜单同源毛玻璃配色） ---- */

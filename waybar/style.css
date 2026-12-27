@@ -100,6 +100,9 @@ window#waybar.hidden {
     font-size: 12px;
     font-weight: bold;
 }
+#custom-tray-overflow.all-pinned {
+    color: @subtext;
+}
 #custom-tray-overflow.open {
     background-color: @menu-selected-bg;
     color: @menu-selected-text;

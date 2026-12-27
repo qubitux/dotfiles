@@ -1,17 +1,17 @@
-/* Native C11 StatusNotifierWatcher + Overflow Dropdown Panel for Waybar (GTK3 + gtk-layer-shell + GDBus).
+/* Native C11 StatusNotifierWatcher + Drag-and-Drop Tray Manager for Waybar (GTK3 + gtk-layer-shell + GDBus).
  *
- * Keeps the first `max_visible` StatusNotifierItems visible inside Waybar's native `tray` module,
- * hides any excess background apps from Waybar's tray, and exposes them in a glass-themed
- * GTK3 layer-shell dropdown panel with real SNI icons, left-click Activate, middle-click
- * SecondaryActivate, and right-click native DBusMenu (com.canonical.dbusmenu).
+ * Manages which StatusNotifierItems are pinned to Waybar's native `tray` module and which are
+ * hidden inside a glass-themed GTK3 layer-shell dropdown panel. Users can freely drag apps
+ * between "顶栏显示" (or upward toward Waybar) and "隐藏区域", reorder pinned icons live,
+ * activate/middle-click items, and open native DBusMenu (com.canonical.dbusmenu) right-click menus.
  *
  * Modes:
  *   --daemon         Resident StatusNotifierWatcher + WaybarTray control service + popup UI
  *   --watch          Zero-polling JSON stdout stream for Waybar custom/tray-overflow
- *   --toggle         Toggle the overflow dropdown panel via D-Bus
- *   --close          Hide the overflow dropdown panel via D-Bus
+ *   --toggle         Toggle the tray manager dropdown panel via D-Bus
+ *   --close          Hide the tray manager dropdown panel via D-Bus
  *   --reload-config  Reload ~/.config/waybar/tray/tray-panel.conf and rebalance live
- *   --self-test      Headless unit tests (config parsing, overflow slicing, ARGB->RGBA, JSON)
+ *   --self-test      Headless unit tests (config, pinned order/persistence, auto slicing, ARGB->RGBA, JSON)
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -47,13 +47,22 @@
 #define CTRL_INTERFACE    "io.dotfiles.WaybarTray"
 
 #define ICON_PX           20
-#define PANEL_WIDTH_PX    286
+#define PANEL_WIDTH_PX    304
+#define DRAG_THRESHOLD_PX 6
+
+typedef enum {
+    DROP_ZONE_NONE = 0,
+    DROP_ZONE_PINNED = 1,
+    DROP_ZONE_HIDDEN = 2
+} DropZone;
 
 typedef struct {
-    int max_visible;
+    bool pinned_mode; /* true: only pinned apps appear on bar; false: legacy first-N auto mode */
+    int max_visible;  /* used in legacy auto mode */
     int gap_px;
     int bar_height_px;
     int right_margin_px;
+    GPtrArray *default_pinned; /* char* optional initial pinned keys from tray-panel.conf */
 } TrayConfig;
 
 typedef struct {
@@ -63,7 +72,7 @@ typedef struct {
     char *owner_unique;
     bool in_bar;
 
-    /* Cached SNI metadata (primarily used for overflow UI & tooltip) */
+    /* Cached SNI metadata (used for stable pin keys, tray manager UI & tooltip) */
     char *id;
     char *title;
     char *tooltip_title;
@@ -87,6 +96,7 @@ typedef struct {
     char state_dir[512];
     char config_dir[512];
     char conf_path[560];
+    char pinned_path[560];
     char pid_file[560];
     char visible_file[560];
     char autohide_file[560];
@@ -104,10 +114,12 @@ typedef struct {
     bool watcher_acquired;
     bool takeover_in_progress;
     bool need_restart_waybar;
-    GPtrArray *seed_items; /* char* saved from Waybar before takeover */
+    GPtrArray *seed_items;   /* char* saved from Waybar before takeover */
 
-    GPtrArray *items; /* TrayItem* */
-    GPtrArray *hosts; /* TrayHost* */
+    GPtrArray *items;        /* TrayItem* */
+    GPtrArray *hosts;        /* TrayHost* */
+    GPtrArray *pinned_keys;  /* char* persisted ordered pinned keys */
+    GPtrArray *bar_order;    /* char* full_id currently exposed to Waybar in exact order */
 
     GFileMonitor *conf_monitor;
     guint conf_reload_timer;
@@ -118,12 +130,34 @@ typedef struct {
 
     GtkWidget *backdrop;
     GtkWidget *popup;
-    GtkWidget *header_count_lbl;
-    GtkWidget *list_box;
-    GtkWidget *empty_lbl;
+    GtkWidget *card;
+    GtkWidget *hdr_hint_lbl;
+
+    GtkWidget *pinned_zone;
+    GtkWidget *pinned_count_lbl;
+    GtkWidget *pinned_list;
+    GtkWidget *pinned_empty_lbl;
+
+    GtkWidget *zone_sep;
+
+    GtkWidget *hidden_zone;
+    GtkWidget *hidden_count_lbl;
+    GtkWidget *hidden_list;
+    GtkWidget *hidden_empty_lbl;
 
     bool is_visible;
     bool submenu_open;
+    bool pending_rebuild;
+
+    /* In-window pointer drag state (Wayland gtk-layer-shell safe) */
+    bool press_pending;
+    bool drag_active;
+    char *drag_full_id;
+    GtkWidget *drag_src_row;
+    double press_x;
+    double press_y;
+    DropZone hover_zone;
+    int hover_pinned_idx;
 } TrayApp;
 
 /* ===================== D-Bus Introspection XML ===================== */
@@ -186,16 +220,48 @@ static void trim_inplace(char *s) {
     }
 }
 
+static void free_config_fields(TrayConfig *cfg) {
+    if (cfg->default_pinned) {
+        g_ptr_array_unref(cfg->default_pinned);
+        cfg->default_pinned = NULL;
+    }
+}
+
+static void add_unique_ci_key(GPtrArray *arr, const char *raw) {
+    if (!arr || !raw) return;
+    char *copy = g_strdup(raw);
+    trim_inplace(copy);
+    if (copy[0] == '\0') {
+        g_free(copy);
+        return;
+    }
+    for (guint i = 0; i < arr->len; i++) {
+        const char *existing = (const char *)g_ptr_array_index(arr, i);
+        if (g_ascii_strcasecmp(existing, copy) == 0) {
+            g_free(copy);
+            return;
+        }
+    }
+    g_ptr_array_add(arr, copy);
+}
+
 static void load_config_file(const char *path, TrayConfig *cfg) {
+    if (!cfg->default_pinned) {
+        cfg->default_pinned = g_ptr_array_new_with_free_func(g_free);
+    } else {
+        g_ptr_array_set_size(cfg->default_pinned, 0);
+    }
+
+    cfg->pinned_mode = true;
     cfg->max_visible = 3;
     cfg->gap_px = 4;
     cfg->bar_height_px = 42;
-    cfg->right_margin_px = 360;
+    cfg->right_margin_px = 260;
 
     FILE *fp = fopen(path, "r");
     if (!fp) return;
 
-    char line[256];
+    char line[1024];
     while (fgets(line, sizeof(line), fp)) {
         trim_inplace(line);
         if (line[0] == '\0' || line[0] == '#' || line[0] == ';') continue;
@@ -207,7 +273,13 @@ static void load_config_file(const char *path, TrayConfig *cfg) {
         trim_inplace(k);
         trim_inplace(v);
 
-        if (strcmp(k, "max_visible") == 0) {
+        if (strcmp(k, "mode") == 0) {
+            if (g_ascii_strcasecmp(v, "auto") == 0) {
+                cfg->pinned_mode = false;
+            } else if (g_ascii_strcasecmp(v, "pinned") == 0) {
+                cfg->pinned_mode = true;
+            }
+        } else if (strcmp(k, "max_visible") == 0) {
             int val = atoi(v);
             if (val >= 0 && val <= 32) cfg->max_visible = val;
         } else if (strcmp(k, "gap_px") == 0) {
@@ -219,9 +291,69 @@ static void load_config_file(const char *path, TrayConfig *cfg) {
         } else if (strcmp(k, "right_margin_px") == 0) {
             int val = atoi(v);
             if (val >= 0 && val <= 4000) cfg->right_margin_px = val;
+        } else if (strcmp(k, "pinned_apps") == 0) {
+            char **parts = g_strsplit(v, ",", -1);
+            for (int i = 0; parts && parts[i]; i++) {
+                add_unique_ci_key(cfg->default_pinned, parts[i]);
+            }
+            g_strfreev(parts);
         }
     }
     fclose(fp);
+}
+
+static void load_pinned_keys(TrayApp *app) {
+    if (!app->pinned_keys) {
+        app->pinned_keys = g_ptr_array_new_with_free_func(g_free);
+    } else {
+        g_ptr_array_set_size(app->pinned_keys, 0);
+    }
+
+    FILE *fp = fopen(app->pinned_path, "r");
+    if (fp) {
+        char line[512];
+        while (fgets(line, sizeof(line), fp)) {
+            trim_inplace(line);
+            if (line[0] == '\0' || line[0] == '#' || line[0] == ';') continue;
+            add_unique_ci_key(app->pinned_keys, line);
+        }
+        fclose(fp);
+        return;
+    }
+
+    /* First run before any user drag: seed from optional tray-panel.conf pinned_apps */
+    if (app->cfg.default_pinned) {
+        for (guint i = 0; i < app->cfg.default_pinned->len; i++) {
+            add_unique_ci_key(app->pinned_keys,
+                              (const char *)g_ptr_array_index(app->cfg.default_pinned, i));
+        }
+    }
+}
+
+static bool save_pinned_keys(TrayApp *app) {
+    if (!app->pinned_path[0]) return false;
+    char tmp_path[600];
+    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", app->pinned_path);
+
+    FILE *fp = fopen(tmp_path, "w");
+    if (!fp) return false;
+
+    fprintf(fp, "# Waybar 顶栏固定显示的托盘应用列表（按显示顺序，由托盘面板拖动自动维护）\n");
+    for (guint i = 0; i < app->pinned_keys->len; i++) {
+        const char *k = (const char *)g_ptr_array_index(app->pinned_keys, i);
+        if (k && k[0]) {
+            fprintf(fp, "%s\n", k);
+        }
+    }
+    if (fclose(fp) != 0) {
+        unlink(tmp_path);
+        return false;
+    }
+    if (rename(tmp_path, app->pinned_path) != 0) {
+        unlink(tmp_path);
+        return false;
+    }
+    return true;
 }
 
 static time_t file_mtime(const char *path) {
@@ -285,6 +417,7 @@ static void init_paths(TrayApp *app) {
     g_mkdir_with_parents(app->state_dir, 0755);
 
     snprintf(app->conf_path, sizeof(app->conf_path), "%s/tray/tray-panel.conf", app->config_dir);
+    snprintf(app->pinned_path, sizeof(app->pinned_path), "%s/tray-pinned.list", app->state_dir);
     snprintf(app->pid_file, sizeof(app->pid_file), "%s/tray-panel.pid", app->state_dir);
     snprintf(app->visible_file, sizeof(app->visible_file), "%s/tray-panel.visible", app->state_dir);
     snprintf(app->autohide_file, sizeof(app->autohide_file), "%s/autohide-enabled", app->state_dir);
@@ -292,6 +425,7 @@ static void init_paths(TrayApp *app) {
     snprintf(app->panel_css_path, sizeof(app->panel_css_path), "%s/tray/tray-panel.css", app->config_dir);
 
     load_config_file(app->conf_path, &app->cfg);
+    load_pinned_keys(app);
 }
 
 static void tray_item_free(gpointer data) {
@@ -351,6 +485,96 @@ static void strip_markup_copy(const char *src, char *dst, size_t dst_size) {
     }
     dst[j] = '\0';
     trim_inplace(dst);
+}
+
+static bool is_generic_sni_id(const char *id) {
+    if (!id || !id[0]) return true;
+    if (g_ascii_strncasecmp(id, "chrome_status_icon", 18) == 0) return true;
+    if (g_ascii_strcasecmp(id, "StatusNotifierItem") == 0) return true;
+    if (g_ascii_strcasecmp(id, "appindicator") == 0) return true;
+    return false;
+}
+
+static bool is_ephemeral_bus_name(const char *bus) {
+    if (!bus || !bus[0]) return true;
+    if (bus[0] == ':') return true;
+    if (g_str_has_prefix(bus, "org.kde.StatusNotifierItem-")) return true;
+    return false;
+}
+
+static char *sanitize_key_fragment(const char *src) {
+    char buf[256];
+    strip_markup_copy(src, buf, sizeof(buf));
+    return g_strdup(buf);
+}
+
+/* Produce a restart-stable key for persisting pinned status across sessions. */
+static char *item_persist_key(const TrayItem *it) {
+    if (!it) return g_strdup("");
+    if (!is_generic_sni_id(it->id)) {
+        char *clean = sanitize_key_fragment(it->id);
+        if (clean[0]) return clean;
+        g_free(clean);
+    }
+    if (it->title && it->title[0]) {
+        char *clean = sanitize_key_fragment(it->title);
+        if (clean[0]) {
+            char *res = g_strdup_printf("title:%s", clean);
+            g_free(clean);
+            return res;
+        }
+        g_free(clean);
+    }
+    if (it->tooltip_title && it->tooltip_title[0]) {
+        char *clean = sanitize_key_fragment(it->tooltip_title);
+        if (clean[0]) {
+            char *res = g_strdup_printf("title:%s", clean);
+            g_free(clean);
+            return res;
+        }
+        g_free(clean);
+    }
+    if (!is_ephemeral_bus_name(it->bus_name)) {
+        return g_strdup(it->bus_name);
+    }
+    if (it->id && it->id[0]) {
+        char *clean = sanitize_key_fragment(it->id);
+        if (clean[0]) return clean;
+        g_free(clean);
+    }
+    return g_strdup(it->full_id ? it->full_id : "");
+}
+
+static bool pinned_key_matches_item(const char *pinned_key, const TrayItem *it, const char *computed_key) {
+    if (!pinned_key || !pinned_key[0] || !it) return false;
+    if (computed_key && computed_key[0] && g_ascii_strcasecmp(pinned_key, computed_key) == 0) {
+        return true;
+    }
+    if (!is_generic_sni_id(it->id) && g_ascii_strcasecmp(pinned_key, it->id) == 0) {
+        return true;
+    }
+    if (it->title && it->title[0] && g_ascii_strcasecmp(pinned_key, it->title) == 0) {
+        return true;
+    }
+    if (it->tooltip_title && it->tooltip_title[0] && g_ascii_strcasecmp(pinned_key, it->tooltip_title) == 0) {
+        return true;
+    }
+    return false;
+}
+
+static int find_pinned_index_for_item(const TrayApp *app, const TrayItem *it) {
+    if (!app || !app->pinned_keys || !it) return -1;
+    char *computed = item_persist_key(it);
+    int found = -1;
+    for (guint i = 0; i < app->pinned_keys->len; i++) {
+        const char *pk = (const char *)g_ptr_array_index(app->pinned_keys, i);
+        if (pinned_key_matches_item(pk, it, computed)) {
+            found = (int)i;
+            break;
+        }
+    }
+    g_free(computed);
+    return found;
 }
 
 /* ===================== ARGB32 -> RGBA Pixbuf Conversion ===================== */
@@ -500,25 +724,40 @@ static void append_json_escaped(GString *out, const char *s) {
 
 static char *format_waybar_json(int overflow_count, int total_count, int max_visible,
                                 bool popup_open, const char *const *names, int name_count) {
+    (void)max_visible;
     GString *js = g_string_new("{");
-    if (overflow_count <= 0) {
+    if (total_count <= 0) {
         g_string_append(js, "\"text\":\"\",\"class\":\"empty\",\"tooltip\":\"\"}");
         return g_string_free(js, FALSE);
     }
 
     const char *arrow = popup_open ? "󰅃" : "󰅀";
-    const char *cls = popup_open ? "open" : "has-overflow";
+    int in_bar_count = total_count - overflow_count;
+    if (in_bar_count < 0) in_bar_count = 0;
 
+    if (overflow_count <= 0) {
+        const char *cls = popup_open ? "open" : "all-pinned";
+        GString *tip = g_string_new("");
+        g_string_append_printf(tip, "托盘应用管理（顶栏显示 %d 个，无隐藏）\n左键点击展开面板，可自由拖动显示或隐藏",
+                               in_bar_count);
+        g_string_append_printf(js, "\"text\":\"%s\",\"class\":\"%s\",\"tooltip\":\"", arrow, cls);
+        append_json_escaped(js, tip->str);
+        g_string_append(js, "\"}");
+        g_string_free(tip, TRUE);
+        return g_string_free(js, FALSE);
+    }
+
+    const char *cls = popup_open ? "open" : "has-overflow";
     GString *tip = g_string_new("");
-    g_string_append_printf(tip, "隐藏的后台应用 (%d/%d，顶栏上限 %d)",
-                           overflow_count, total_count, max_visible);
+    g_string_append_printf(tip, "隐藏的后台应用 (%d/%d，顶栏显示 %d)",
+                           overflow_count, total_count, in_bar_count);
     for (int i = 0; i < name_count; i++) {
         if (names[i] && names[i][0]) {
             g_string_append(tip, "\n• ");
             g_string_append(tip, names[i]);
         }
     }
-    g_string_append(tip, "\n左键点击展开/收起下拉列表");
+    g_string_append(tip, "\n左键点击展开管理，可拖动应用到顶栏显示或隐藏");
 
     g_string_append_printf(js, "\"text\":\"%s +%d\",\"class\":\"%s\",\"tooltip\":\"",
                            arrow, overflow_count, cls);
@@ -534,9 +773,10 @@ static char *format_waybar_json(int overflow_count, int total_count, int max_vis
 static void emit_status_changed(TrayApp *app);
 static void rebuild_popup_list(TrayApp *app);
 static void hide_popup(TrayApp *app);
+static void cancel_drag(TrayApp *app);
 static void fetch_item_properties_async(TrayApp *app, TrayItem *item);
 
-/* ===================== Core Overflow Slicing Logic ===================== */
+/* ===================== Core Pinned / Overflow Ordering Logic ===================== */
 
 static int count_in_bar(const GPtrArray *items) {
     int n = 0;
@@ -564,33 +804,156 @@ static void emit_snw_item_signal(TrayApp *app, const char *sig_name, const char 
     );
 }
 
-static void rebalance_items(TrayApp *app, bool emit_dbus) {
-    int max_v = app->cfg.max_visible;
-    if (max_v < 0) max_v = 0;
+typedef struct {
+    TrayItem *item;
+    int pin_rank;
+    guint orig_idx;
+} BarSortEntry;
 
+static int cmp_bar_sort_entry(const void *a, const void *b) {
+    const BarSortEntry *ea = (const BarSortEntry *)a;
+    const BarSortEntry *eb = (const BarSortEntry *)b;
+    if (ea->pin_rank != eb->pin_rank) return ea->pin_rank - eb->pin_rank;
+    if (ea->orig_idx < eb->orig_idx) return -1;
+    if (ea->orig_idx > eb->orig_idx) return 1;
+    return 0;
+}
+
+/* Build ordered list of TrayItem* that should appear on Waybar's top bar. */
+static GPtrArray *compute_desired_bar_items(TrayApp *app) {
+    GPtrArray *desired = g_ptr_array_new();
+    if (!app->items || app->items->len == 0) return desired;
+
+    if (!app->cfg.pinned_mode) {
+        int max_v = app->cfg.max_visible;
+        if (max_v < 0) max_v = 0;
+        for (guint i = 0; i < app->items->len && (int)desired->len < max_v; i++) {
+            g_ptr_array_add(desired, g_ptr_array_index(app->items, i));
+        }
+        return desired;
+    }
+
+    BarSortEntry *entries = g_new0(BarSortEntry, app->items->len);
+    guint n_entries = 0;
     for (guint i = 0; i < app->items->len; i++) {
         TrayItem *it = (TrayItem *)g_ptr_array_index(app->items, i);
-        bool want_bar = ((int)i < max_v);
-        if (want_bar && !it->in_bar) {
-            it->in_bar = true;
-            if (emit_dbus) {
-                emit_snw_item_signal(app, "StatusNotifierItemRegistered", it->full_id);
+        int rank = find_pinned_index_for_item(app, it);
+        if (rank >= 0) {
+            entries[n_entries].item = it;
+            entries[n_entries].pin_rank = rank;
+            entries[n_entries].orig_idx = i;
+            n_entries++;
+        }
+    }
+    if (n_entries > 1) {
+        qsort(entries, n_entries, sizeof(BarSortEntry), cmp_bar_sort_entry);
+    }
+    for (guint i = 0; i < n_entries; i++) {
+        g_ptr_array_add(desired, entries[i].item);
+    }
+    g_free(entries);
+    return desired;
+}
+
+static bool str_array_contains(const GPtrArray *arr, const char *s) {
+    for (guint i = 0; i < arr->len; i++) {
+        if (strcmp((const char *)g_ptr_array_index(arr, i), s) == 0) return true;
+    }
+    return false;
+}
+
+static bool is_str_subsequence(const GPtrArray *sub, const GPtrArray *full) {
+    guint j = 0;
+    for (guint i = 0; i < full->len && j < sub->len; i++) {
+        const char *f = (const char *)g_ptr_array_index(full, i);
+        const char *s = (const char *)g_ptr_array_index(sub, j);
+        if (strcmp(f, s) == 0) j++;
+    }
+    return j == sub->len;
+}
+
+static bool is_str_prefix(const GPtrArray *prefix, const GPtrArray *full) {
+    if (prefix->len > full->len) return false;
+    for (guint i = 0; i < prefix->len; i++) {
+        if (strcmp((const char *)g_ptr_array_index(prefix, i),
+                   (const char *)g_ptr_array_index(full, i)) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void sync_bar_order_dbus(TrayApp *app, GPtrArray *desired_ids, bool emit_dbus) {
+    if (!app->bar_order) {
+        app->bar_order = g_ptr_array_new_with_free_func(g_free);
+    }
+
+    if (emit_dbus && app->conn && app->watcher_acquired) {
+        if (is_str_subsequence(desired_ids, app->bar_order)) {
+            /* Fast path A: pure removals, relative order preserved -> zero flicker */
+            for (guint i = 0; i < app->bar_order->len; i++) {
+                const char *old_id = (const char *)g_ptr_array_index(app->bar_order, i);
+                if (!str_array_contains(desired_ids, old_id)) {
+                    emit_snw_item_signal(app, "StatusNotifierItemUnregistered", old_id);
+                }
             }
-        } else if (!want_bar && it->in_bar) {
-            it->in_bar = false;
-            if (emit_dbus) {
-                emit_snw_item_signal(app, "StatusNotifierItemUnregistered", it->full_id);
+        } else if (is_str_prefix(app->bar_order, desired_ids)) {
+            /* Fast path B: pure append at end -> zero flicker */
+            for (guint i = app->bar_order->len; i < desired_ids->len; i++) {
+                const char *new_id = (const char *)g_ptr_array_index(desired_ids, i);
+                emit_snw_item_signal(app, "StatusNotifierItemRegistered", new_id);
             }
-            if (!it->props_loaded) {
-                fetch_item_properties_async(app, it);
+        } else {
+            /* General path: middle insertion or reordering -> diff from first changed slot */
+            guint common = 0;
+            while (common < app->bar_order->len && common < desired_ids->len
+                   && strcmp((const char *)g_ptr_array_index(app->bar_order, common),
+                             (const char *)g_ptr_array_index(desired_ids, common)) == 0) {
+                common++;
+            }
+            for (guint i = common; i < app->bar_order->len; i++) {
+                emit_snw_item_signal(app, "StatusNotifierItemUnregistered",
+                                     (const char *)g_ptr_array_index(app->bar_order, i));
+            }
+            for (guint i = common; i < desired_ids->len; i++) {
+                emit_snw_item_signal(app, "StatusNotifierItemRegistered",
+                                     (const char *)g_ptr_array_index(desired_ids, i));
             }
         }
     }
 
+    g_ptr_array_set_size(app->bar_order, 0);
+    for (guint i = 0; i < desired_ids->len; i++) {
+        g_ptr_array_add(app->bar_order, g_strdup((const char *)g_ptr_array_index(desired_ids, i)));
+    }
+}
+
+static void rebalance_items(TrayApp *app, bool emit_dbus) {
+    GPtrArray *desired = compute_desired_bar_items(app);
+
+    for (guint i = 0; i < app->items->len; i++) {
+        TrayItem *it = (TrayItem *)g_ptr_array_index(app->items, i);
+        it->in_bar = false;
+    }
+
+    GPtrArray *desired_ids = g_ptr_array_new();
+    for (guint i = 0; i < desired->len; i++) {
+        TrayItem *it = (TrayItem *)g_ptr_array_index(desired, i);
+        it->in_bar = true;
+        g_ptr_array_add(desired_ids, it->full_id);
+    }
+
+    sync_bar_order_dbus(app, desired_ids, emit_dbus);
+
+    g_ptr_array_unref(desired_ids);
+    g_ptr_array_unref(desired);
+
     if (emit_dbus) {
         emit_status_changed(app);
         if (app->is_visible) {
-            if (count_overflow(app->items) == 0) {
+            if (app->press_pending || app->drag_active) {
+                app->pending_rebuild = true;
+            } else if (app->items->len == 0) {
                 hide_popup(app);
             } else {
                 rebuild_popup_list(app);
@@ -599,7 +962,84 @@ static void rebalance_items(TrayApp *app, bool emit_dbus) {
     }
 }
 
+static void pin_item_at_visual_index(TrayApp *app, TrayItem *target, int visual_idx, bool emit_dbus) {
+    if (!app || !target) return;
+    if (!app->pinned_keys) {
+        app->pinned_keys = g_ptr_array_new_with_free_func(g_free);
+    }
+
+    /* Switch into pinned mode if user explicitly drags/pins */
+    app->cfg.pinned_mode = true;
+
+    /* Snapshot current active pinned items excluding `target` so we can map visual_idx
+     * accurately into app->pinned_keys while preserving any offline pinned apps. */
+    GPtrArray *active_bar = compute_desired_bar_items(app);
+    GPtrArray *other_bar = g_ptr_array_new();
+    for (guint i = 0; i < active_bar->len; i++) {
+        TrayItem *it = (TrayItem *)g_ptr_array_index(active_bar, i);
+        if (it != target) {
+            g_ptr_array_add(other_bar, it);
+        }
+    }
+    g_ptr_array_unref(active_bar);
+
+    char *key = item_persist_key(target);
+    if (!key || !key[0]) {
+        g_free(key);
+        g_ptr_array_unref(other_bar);
+        return;
+    }
+
+    /* Remove any existing pinned entry matching this item */
+    for (gint i = (gint)app->pinned_keys->len - 1; i >= 0; i--) {
+        const char *pk = (const char *)g_ptr_array_index(app->pinned_keys, (guint)i);
+        if (pinned_key_matches_item(pk, target, key)) {
+            g_ptr_array_remove_index(app->pinned_keys, (guint)i);
+        }
+    }
+
+    int insert_pos = (int)app->pinned_keys->len;
+    if (visual_idx < 0) visual_idx = 0;
+    if (visual_idx < (int)other_bar->len) {
+        TrayItem *anchor = (TrayItem *)g_ptr_array_index(other_bar, (guint)visual_idx);
+        int anchor_pos = find_pinned_index_for_item(app, anchor);
+        if (anchor_pos >= 0) {
+            insert_pos = anchor_pos;
+        }
+    }
+    g_ptr_array_unref(other_bar);
+
+    if (insert_pos < 0) insert_pos = 0;
+    if (insert_pos > (int)app->pinned_keys->len) insert_pos = (int)app->pinned_keys->len;
+    g_ptr_array_insert(app->pinned_keys, insert_pos, key);
+
+    save_pinned_keys(app);
+    rebalance_items(app, emit_dbus);
+}
+
+static void unpin_item(TrayApp *app, TrayItem *target, bool emit_dbus) {
+    if (!app || !target || !app->pinned_keys) return;
+    app->cfg.pinned_mode = true;
+
+    char *key = item_persist_key(target);
+    bool removed = false;
+    for (gint i = (gint)app->pinned_keys->len - 1; i >= 0; i--) {
+        const char *pk = (const char *)g_ptr_array_index(app->pinned_keys, (guint)i);
+        if (pinned_key_matches_item(pk, target, key)) {
+            g_ptr_array_remove_index(app->pinned_keys, (guint)i);
+            removed = true;
+        }
+    }
+    g_free(key);
+
+    if (removed) {
+        save_pinned_keys(app);
+    }
+    rebalance_items(app, emit_dbus);
+}
+
 static TrayItem *find_item_by_full_id(TrayApp *app, const char *full_id) {
+    if (!full_id) return NULL;
     for (guint i = 0; i < app->items->len; i++) {
         TrayItem *it = (TrayItem *)g_ptr_array_index(app->items, i);
         if (strcmp(it->full_id, full_id) == 0) return it;
@@ -635,24 +1075,16 @@ static bool add_tray_item(TrayApp *app, const char *bus_name, const char *object
     it->bus_name = g_strdup(bus_name);
     it->object_path = g_strdup(object_path);
     it->owner_unique = owner_unique ? g_strdup(owner_unique) : g_strdup(bus_name);
-    it->in_bar = ((int)app->items->len < app->cfg.max_visible);
+    it->in_bar = false;
 
     g_ptr_array_add(app->items, it);
 
-    if (it->in_bar) {
-        if (emit_dbus) {
-            emit_snw_item_signal(app, "StatusNotifierItemRegistered", it->full_id);
-        }
-    } else {
+    /* Always fetch SNI metadata for every item so pinned matching & popup UI have real icons/titles. */
+    if (app->conn) {
         fetch_item_properties_async(app, it);
     }
 
-    if (emit_dbus) {
-        emit_status_changed(app);
-        if (app->is_visible && !it->in_bar) {
-            rebuild_popup_list(app);
-        }
-    }
+    rebalance_items(app, emit_dbus);
     return true;
 }
 
@@ -662,13 +1094,10 @@ static void remove_items_for_owner(TrayApp *app, const char *name_gone, bool emi
         TrayItem *it = (TrayItem *)g_ptr_array_index(app->items, (guint)i);
         if ((it->owner_unique && strcmp(it->owner_unique, name_gone) == 0)
             || strcmp(it->bus_name, name_gone) == 0) {
-            bool was_in_bar = it->in_bar;
-            char *old_full = g_strdup(it->full_id);
-            g_ptr_array_remove_index(app->items, (guint)i);
-            if (was_in_bar && emit_dbus) {
-                emit_snw_item_signal(app, "StatusNotifierItemUnregistered", old_full);
+            if (app->drag_active && app->drag_full_id && strcmp(app->drag_full_id, it->full_id) == 0) {
+                cancel_drag(app);
             }
-            g_free(old_full);
+            g_ptr_array_remove_index(app->items, (guint)i);
             changed = true;
         }
     }
@@ -707,14 +1136,18 @@ static void on_sni_get_all_done(GObject *source, GAsyncResult *res, gpointer use
     GError *err = NULL;
 
     GVariant *ret = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), res, &err);
+    TrayItem *it = find_item_by_full_id(app, ctx->full_id);
     if (err) {
         g_error_free(err);
+        if (it) {
+            it->props_loaded = true;
+            rebalance_items(app, true);
+        }
         g_free(ctx->full_id);
         g_free(ctx);
         return;
     }
 
-    TrayItem *it = find_item_by_full_id(app, ctx->full_id);
     if (it && ret) {
         GVariant *dict = NULL;
         g_variant_get(ret, "(@a{sv})", &dict);
@@ -769,10 +1202,8 @@ static void on_sni_get_all_done(GObject *source, GAsyncResult *res, gpointer use
             g_variant_unref(dict);
         }
         it->props_loaded = true;
-        emit_status_changed(app);
-        if (app->is_visible && !it->in_bar) {
-            rebuild_popup_list(app);
-        }
+        /* Rebalance now that Id/Title are available for pinned_keys matching */
+        rebalance_items(app, true);
     }
 
     if (ret) g_variant_unref(ret);
@@ -951,7 +1382,6 @@ static void on_dbusmenu_done(GtkMenuShell *shell, gpointer user_data) {
 static void open_item_dbusmenu(TrayApp *app, TrayItem *it, GtkWidget *anchor_widget) {
     if (!app->conn || !it || !it->menu_path || !it->menu_path[0]) return;
 
-    /* Hint to the app to refresh its dynamic menu before we read layout */
     GVariant *about = g_dbus_connection_call_sync(
         app->conn, it->bus_name, it->menu_path, DBUSMENU_IFACE,
         "AboutToShow", g_variant_new("(i)", 0), NULL,
@@ -1074,60 +1504,37 @@ static void apply_popup_margins(TrayApp *app) {
     gtk_layer_set_margin(GTK_WINDOW(app->popup), GTK_LAYER_SHELL_EDGE_RIGHT, r_margin);
 }
 
-typedef struct {
-    TrayApp *app;
-    char *full_id;
-} RowClickCtx;
+/* ===================== Drag-and-Drop Helpers ===================== */
 
-static void row_click_ctx_free(gpointer data, GClosure *closure) {
-    (void)closure;
-    RowClickCtx *ctx = (RowClickCtx *)data;
-    if (!ctx) return;
-    g_free(ctx->full_id);
-    g_free(ctx);
-}
-
-static void on_row_main_clicked(GtkButton *btn, gpointer user_data) {
-    RowClickCtx *ctx = (RowClickCtx *)user_data;
-    TrayItem *it = find_item_by_full_id(ctx->app, ctx->full_id);
-    if (!it) return;
-    if (it->item_is_menu && it->menu_path && it->menu_path[0]) {
-        open_item_dbusmenu(ctx->app, it, GTK_WIDGET(btn));
-    } else {
-        activate_item_method(ctx->app, it, "Activate");
-        hide_popup(ctx->app);
+static void set_popup_cursor(TrayApp *app, const char *cursor_name) {
+    if (!app->popup || !gtk_widget_get_realized(app->popup)) return;
+    GdkWindow *win = gtk_widget_get_window(app->popup);
+    if (!win) return;
+    if (!cursor_name) {
+        gdk_window_set_cursor(win, NULL);
+        return;
     }
+    GdkDisplay *disp = gdk_window_get_display(win);
+    GdkCursor *cur = gdk_cursor_new_from_name(disp, cursor_name);
+    gdk_window_set_cursor(win, cur);
+    if (cur) g_object_unref(cur);
 }
 
-static gboolean on_row_main_button_press(GtkWidget *w, GdkEventButton *e, gpointer user_data) {
-    RowClickCtx *ctx = (RowClickCtx *)user_data;
-    TrayItem *it = find_item_by_full_id(ctx->app, ctx->full_id);
-    if (!it) return FALSE;
-
-    if (e->button == 3) {
-        if (it->menu_path && it->menu_path[0]) {
-            open_item_dbusmenu(ctx->app, it, w);
-        } else {
-            activate_item_method(ctx->app, it, "ContextMenu");
+static void clear_drop_highlights(TrayApp *app) {
+    if (app->pinned_zone) {
+        gtk_style_context_remove_class(gtk_widget_get_style_context(app->pinned_zone), "drop-target");
+    }
+    if (app->hidden_zone) {
+        gtk_style_context_remove_class(gtk_widget_get_style_context(app->hidden_zone), "drop-target");
+    }
+    if (app->pinned_list) {
+        GList *children = gtk_container_get_children(GTK_CONTAINER(app->pinned_list));
+        for (GList *l = children; l != NULL; l = l->next) {
+            GtkStyleContext *sc = gtk_widget_get_style_context(GTK_WIDGET(l->data));
+            gtk_style_context_remove_class(sc, "drop-before");
+            gtk_style_context_remove_class(sc, "drop-after");
         }
-        return TRUE;
-    }
-    if (e->button == 2) {
-        activate_item_method(ctx->app, it, "SecondaryActivate");
-        hide_popup(ctx->app);
-        return TRUE;
-    }
-    return FALSE;
-}
-
-static void on_row_menu_clicked(GtkButton *btn, gpointer user_data) {
-    RowClickCtx *ctx = (RowClickCtx *)user_data;
-    TrayItem *it = find_item_by_full_id(ctx->app, ctx->full_id);
-    if (!it) return;
-    if (it->menu_path && it->menu_path[0]) {
-        open_item_dbusmenu(ctx->app, it, GTK_WIDGET(btn));
-    } else {
-        activate_item_method(ctx->app, it, "ContextMenu");
+        g_list_free(children);
     }
 }
 
@@ -1150,122 +1557,467 @@ static GtkWidget *make_item_icon_widget(TrayItem *it) {
     return lbl;
 }
 
-static void rebuild_popup_list(TrayApp *app) {
-    if (!app->list_box) return;
+static void update_drag_hint_label(TrayApp *app, const char *text, bool active) {
+    if (!app->hdr_hint_lbl) return;
+    gtk_label_set_text(GTK_LABEL(app->hdr_hint_lbl), text ? text : "拖动调整显示与隐藏");
+    GtkStyleContext *sc = gtk_widget_get_style_context(app->hdr_hint_lbl);
+    if (active) {
+        gtk_style_context_add_class(sc, "active");
+    } else {
+        gtk_style_context_remove_class(sc, "active");
+    }
+}
 
-    GList *children = gtk_container_get_children(GTK_CONTAINER(app->list_box));
+static void cancel_drag(TrayApp *app) {
+    bool was_active = app->drag_active || app->press_pending;
+    app->press_pending = false;
+    app->drag_active = false;
+    app->hover_zone = DROP_ZONE_NONE;
+    app->hover_pinned_idx = 0;
+
+    if (app->drag_src_row) {
+        gtk_style_context_remove_class(gtk_widget_get_style_context(app->drag_src_row), "dragging");
+        app->drag_src_row = NULL;
+    }
+    g_free(app->drag_full_id);
+    app->drag_full_id = NULL;
+
+    clear_drop_highlights(app);
+    update_drag_hint_label(app, "拖动调整显示与隐藏", false);
+    set_popup_cursor(app, NULL);
+
+    if (was_active && app->pending_rebuild) {
+        app->pending_rebuild = false;
+        if (app->is_visible) {
+            rebuild_popup_list(app);
+        }
+    }
+}
+
+static void update_drag_target(TrayApp *app, GtkWidget *src_widget, double ev_x, double ev_y) {
+    gint cx = 0, cy = 0;
+    if (!gtk_widget_translate_coordinates(src_widget, app->card, (gint)ev_x, (gint)ev_y, &cx, &cy)) {
+        return;
+    }
+
+    clear_drop_highlights(app);
+
+    /* If dragged far sideways outside the panel (below the top bar), mark as cancel */
+    if (cy >= 0 && (cx < -160 || cx > PANEL_WIDTH_PX + 160)) {
+        app->hover_zone = DROP_ZONE_NONE;
+        update_drag_hint_label(app, "松开以取消拖动", true);
+        return;
+    }
+
+    /* Determine boundary between pinned zone (top) and hidden zone (bottom).
+     * Dragging upward onto the Waybar top bar itself (cy < 0) always targets PINNED. */
+    gint sep_y = 0;
+    if (app->zone_sep) {
+        GtkAllocation sep_alloc;
+        gtk_widget_get_allocation(app->zone_sep, &sep_alloc);
+        gint sx = 0, sy = 0;
+        if (gtk_widget_translate_coordinates(app->zone_sep, app->card, 0, 0, &sx, &sy)) {
+            sep_y = sy + sep_alloc.height / 2;
+        }
+    }
+
+    if (cy < sep_y) {
+        app->hover_zone = DROP_ZONE_PINNED;
+        gtk_style_context_add_class(gtk_widget_get_style_context(app->pinned_zone), "drop-target");
+        update_drag_hint_label(app, "松开以固定到 Waybar 顶栏", true);
+
+        /* Compute exact insertion slot among currently displayed pinned rows */
+        GList *rows = gtk_container_get_children(GTK_CONTAINER(app->pinned_list));
+        int count = (int)g_list_length(rows);
+        int slot = 0;
+        GtkWidget *mark_row = NULL;
+        bool mark_after = false;
+
+        int idx = 0;
+        for (GList *l = rows; l != NULL; l = l->next, idx++) {
+            GtkWidget *r = GTK_WIDGET(l->data);
+            GtkAllocation ra;
+            gtk_widget_get_allocation(r, &ra);
+            gint rx = 0, ry = 0;
+            if (!gtk_widget_translate_coordinates(r, app->card, 0, 0, &rx, &ry)) continue;
+            int mid = ry + ra.height / 2;
+            if (cy < mid) {
+                slot = idx;
+                mark_row = r;
+                mark_after = false;
+                break;
+            }
+            slot = idx + 1;
+            mark_row = r;
+            mark_after = true;
+        }
+        g_list_free(rows);
+
+        /* Adjust visual index if dragging an already-pinned item downward past itself */
+        int adjusted_slot = slot;
+        if (app->drag_src_row && gtk_widget_get_parent(app->drag_src_row) == app->pinned_list) {
+            GList *r2 = gtk_container_get_children(GTK_CONTAINER(app->pinned_list));
+            int self_idx = g_list_index(r2, app->drag_src_row);
+            g_list_free(r2);
+            if (self_idx >= 0 && slot > self_idx) {
+                adjusted_slot = slot - 1;
+            }
+        }
+        if (adjusted_slot < 0) adjusted_slot = 0;
+        if (adjusted_slot > count) adjusted_slot = count;
+        app->hover_pinned_idx = adjusted_slot;
+
+        if (mark_row && mark_row != app->drag_src_row) {
+            gtk_style_context_add_class(
+                gtk_widget_get_style_context(mark_row),
+                mark_after ? "drop-after" : "drop-before"
+            );
+        }
+    } else {
+        app->hover_zone = DROP_ZONE_HIDDEN;
+        gtk_style_context_add_class(gtk_widget_get_style_context(app->hidden_zone), "drop-target");
+        update_drag_hint_label(app, "松开以移至隐藏区域", true);
+    }
+}
+
+/* ===================== Row Interaction Callbacks ===================== */
+
+typedef struct {
+    TrayApp *app;
+    char *full_id;
+    GtkWidget *row_widget;
+} RowClickCtx;
+
+static void row_click_ctx_free(gpointer data, GClosure *closure) {
+    (void)closure;
+    RowClickCtx *ctx = (RowClickCtx *)data;
+    if (!ctx) return;
+    g_free(ctx->full_id);
+    g_free(ctx);
+}
+
+static gboolean on_row_ev_button_press(GtkWidget *w, GdkEventButton *e, gpointer user_data) {
+    RowClickCtx *ctx = (RowClickCtx *)user_data;
+    TrayApp *app = ctx->app;
+    TrayItem *it = find_item_by_full_id(app, ctx->full_id);
+    if (!it) return FALSE;
+
+    if (e->button == 3) {
+        if (it->menu_path && it->menu_path[0]) {
+            open_item_dbusmenu(app, it, w);
+        } else {
+            activate_item_method(app, it, "ContextMenu");
+        }
+        return TRUE;
+    }
+    if (e->button == 2) {
+        activate_item_method(app, it, "SecondaryActivate");
+        hide_popup(app);
+        return TRUE;
+    }
+    if (e->button == 1 && e->type == GDK_BUTTON_PRESS) {
+        cancel_drag(app);
+        app->press_pending = true;
+        app->drag_active = false;
+        app->drag_full_id = g_strdup(ctx->full_id);
+        app->drag_src_row = ctx->row_widget;
+        app->press_x = e->x;
+        app->press_y = e->y;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static gboolean on_row_ev_motion(GtkWidget *w, GdkEventMotion *e, gpointer user_data) {
+    RowClickCtx *ctx = (RowClickCtx *)user_data;
+    TrayApp *app = ctx->app;
+
+    if (!app->press_pending && !app->drag_active) return FALSE;
+    if (!app->drag_full_id || strcmp(app->drag_full_id, ctx->full_id) != 0) return FALSE;
+
+    if (!app->drag_active) {
+        double dx = e->x - app->press_x;
+        double dy = e->y - app->press_y;
+        if (dx * dx + dy * dy < (double)(DRAG_THRESHOLD_PX * DRAG_THRESHOLD_PX)) {
+            return TRUE;
+        }
+        TrayItem *it = find_item_by_full_id(app, ctx->full_id);
+        if (!it) {
+            cancel_drag(app);
+            return TRUE;
+        }
+        app->drag_active = true;
+        if (app->drag_src_row) {
+            gtk_style_context_add_class(gtk_widget_get_style_context(app->drag_src_row), "dragging");
+        }
+        set_popup_cursor(app, "grabbing");
+    }
+
+    update_drag_target(app, w, e->x, e->y);
+    return TRUE;
+}
+
+static gboolean on_row_ev_button_release(GtkWidget *w, GdkEventButton *e, gpointer user_data) {
+    RowClickCtx *ctx = (RowClickCtx *)user_data;
+    TrayApp *app = ctx->app;
+
+    if (e->button != 1) return FALSE;
+    if (!app->press_pending && !app->drag_active) return FALSE;
+    if (!app->drag_full_id || strcmp(app->drag_full_id, ctx->full_id) != 0) return FALSE;
+
+    bool was_drag = app->drag_active;
+    DropZone zone = app->hover_zone;
+    int target_idx = app->hover_pinned_idx;
+    char *item_id = g_strdup(ctx->full_id);
+
+    cancel_drag(app);
+
+    TrayItem *it = find_item_by_full_id(app, item_id);
+    g_free(item_id);
+    if (!it) return TRUE;
+
+    if (!was_drag) {
+        /* Short left-click -> normal tray Activate / DBusMenu */
+        if (it->item_is_menu && it->menu_path && it->menu_path[0]) {
+            open_item_dbusmenu(app, it, w);
+        } else {
+            activate_item_method(app, it, "Activate");
+            hide_popup(app);
+        }
+        return TRUE;
+    }
+
+    /* Commit drag drop */
+    if (zone == DROP_ZONE_PINNED) {
+        pin_item_at_visual_index(app, it, target_idx, true);
+    } else if (zone == DROP_ZONE_HIDDEN) {
+        unpin_item(app, it, true);
+    }
+    return TRUE;
+}
+
+static void on_row_pin_clicked(GtkButton *btn, gpointer user_data) {
+    (void)btn;
+    RowClickCtx *ctx = (RowClickCtx *)user_data;
+    TrayApp *app = ctx->app;
+    TrayItem *it = find_item_by_full_id(app, ctx->full_id);
+    if (!it) return;
+
+    if (it->in_bar) {
+        unpin_item(app, it, true);
+    } else {
+        int cur_bar = count_in_bar(app->items);
+        pin_item_at_visual_index(app, it, cur_bar, true);
+    }
+}
+
+static void on_row_menu_clicked(GtkButton *btn, gpointer user_data) {
+    RowClickCtx *ctx = (RowClickCtx *)user_data;
+    TrayItem *it = find_item_by_full_id(ctx->app, ctx->full_id);
+    if (!it) return;
+    if (it->menu_path && it->menu_path[0]) {
+        open_item_dbusmenu(ctx->app, it, GTK_WIDGET(btn));
+    } else {
+        activate_item_method(ctx->app, it, "ContextMenu");
+    }
+}
+
+static GtkWidget *build_item_row(TrayApp *app, TrayItem *it) {
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+    gtk_style_context_add_class(gtk_widget_get_style_context(row), "tray-row");
+    if (it->in_bar) {
+        gtk_style_context_add_class(gtk_widget_get_style_context(row), "tray-row-pinned");
+    }
+
+    GtkWidget *ev = gtk_event_box_new();
+    gtk_event_box_set_visible_window(GTK_EVENT_BOX(ev), FALSE);
+    gtk_event_box_set_above_child(GTK_EVENT_BOX(ev), TRUE);
+    gtk_widget_add_events(ev, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK);
+    gtk_style_context_add_class(gtk_widget_get_style_context(ev), "tray-row-main");
+    gtk_widget_set_hexpand(ev, TRUE);
+
+    GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_style_context_add_class(gtk_widget_get_style_context(inner), "tray-row-inner");
+
+    GtkWidget *grip = gtk_label_new("󰇜");
+    gtk_style_context_add_class(gtk_widget_get_style_context(grip), "tray-drag-grip");
+    gtk_widget_set_valign(grip, GTK_ALIGN_CENTER);
+
+    GtkWidget *icon_w = make_item_icon_widget(it);
+    gtk_widget_set_valign(icon_w, GTK_ALIGN_CENTER);
+
+    GtkWidget *text_col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
+    gtk_widget_set_valign(text_col, GTK_ALIGN_CENTER);
+
+    const char *name = item_display_name(it);
+    GtkWidget *title_lbl = gtk_label_new(name);
+    gtk_style_context_add_class(gtk_widget_get_style_context(title_lbl), "tray-row-title");
+    gtk_label_set_xalign(GTK_LABEL(title_lbl), 0.0f);
+    gtk_label_set_ellipsize(GTK_LABEL(title_lbl), PANGO_ELLIPSIZE_END);
+    gtk_label_set_max_width_chars(GTK_LABEL(title_lbl), 18);
+    gtk_box_pack_start(GTK_BOX(text_col), title_lbl, FALSE, FALSE, 0);
+
+    if (it->tooltip_desc && it->tooltip_desc[0] && strcmp(it->tooltip_desc, name) != 0) {
+        GtkWidget *sub_lbl = gtk_label_new(it->tooltip_desc);
+        gtk_style_context_add_class(gtk_widget_get_style_context(sub_lbl), "tray-row-sub");
+        gtk_label_set_xalign(GTK_LABEL(sub_lbl), 0.0f);
+        gtk_label_set_ellipsize(GTK_LABEL(sub_lbl), PANGO_ELLIPSIZE_END);
+        gtk_label_set_max_width_chars(GTK_LABEL(sub_lbl), 22);
+        gtk_box_pack_start(GTK_BOX(text_col), sub_lbl, FALSE, FALSE, 0);
+    }
+
+    gtk_box_pack_start(GTK_BOX(inner), grip, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(inner), icon_w, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(inner), text_col, TRUE, TRUE, 0);
+    gtk_container_add(GTK_CONTAINER(ev), inner);
+
+    /* Tooltip */
+    const char *drag_hint = it->in_bar
+        ? "拖动到下方隐藏 / 拖动排序 / 左键激活 / 右键菜单"
+        : "拖动到上方顶栏显示 / 左键激活 / 右键菜单";
+    if (it->tooltip_desc && it->tooltip_desc[0]) {
+        char tip[768];
+        snprintf(tip, sizeof(tip), "%s\n%s\n%s", name, it->tooltip_desc, drag_hint);
+        gtk_widget_set_tooltip_text(ev, tip);
+    } else {
+        char tip[384];
+        snprintf(tip, sizeof(tip), "%s\n%s", name, drag_hint);
+        gtk_widget_set_tooltip_text(ev, tip);
+    }
+
+    RowClickCtx *c_press = (RowClickCtx *)g_new0(RowClickCtx, 1);
+    c_press->app = app;
+    c_press->full_id = g_strdup(it->full_id);
+    c_press->row_widget = row;
+    g_signal_connect_data(ev, "button-press-event", G_CALLBACK(on_row_ev_button_press),
+                          c_press, row_click_ctx_free, 0);
+
+    RowClickCtx *c_motion = (RowClickCtx *)g_new0(RowClickCtx, 1);
+    c_motion->app = app;
+    c_motion->full_id = g_strdup(it->full_id);
+    c_motion->row_widget = row;
+    g_signal_connect_data(ev, "motion-notify-event", G_CALLBACK(on_row_ev_motion),
+                          c_motion, row_click_ctx_free, 0);
+
+    RowClickCtx *c_rel = (RowClickCtx *)g_new0(RowClickCtx, 1);
+    c_rel->app = app;
+    c_rel->full_id = g_strdup(it->full_id);
+    c_rel->row_widget = row;
+    g_signal_connect_data(ev, "button-release-event", G_CALLBACK(on_row_ev_button_release),
+                          c_rel, row_click_ctx_free, 0);
+
+    gtk_box_pack_start(GTK_BOX(row), ev, TRUE, TRUE, 0);
+
+    /* Right-side action buttons: menu + one-click pin/hide */
+    if (it->menu_path && it->menu_path[0]) {
+        GtkWidget *menu_btn = gtk_button_new_with_label("󰇙");
+        gtk_style_context_add_class(gtk_widget_get_style_context(menu_btn), "tray-row-menu-btn");
+        gtk_widget_set_valign(menu_btn, GTK_ALIGN_CENTER);
+        gtk_widget_set_tooltip_text(menu_btn, "应用菜单");
+
+        RowClickCtx *c_menu = (RowClickCtx *)g_new0(RowClickCtx, 1);
+        c_menu->app = app;
+        c_menu->full_id = g_strdup(it->full_id);
+        c_menu->row_widget = row;
+        g_signal_connect_data(menu_btn, "clicked", G_CALLBACK(on_row_menu_clicked),
+                              c_menu, row_click_ctx_free, 0);
+
+        gtk_box_pack_end(GTK_BOX(row), menu_btn, FALSE, FALSE, 0);
+    }
+
+    GtkWidget *pin_btn = gtk_button_new_with_label(it->in_bar ? "󰐄" : "󰐃");
+    gtk_style_context_add_class(gtk_widget_get_style_context(pin_btn), "tray-row-pin-btn");
+    if (it->in_bar) {
+        gtk_style_context_add_class(gtk_widget_get_style_context(pin_btn), "pinned");
+    }
+    gtk_widget_set_valign(pin_btn, GTK_ALIGN_CENTER);
+    gtk_widget_set_tooltip_text(pin_btn, it->in_bar ? "移至隐藏区域" : "固定到 Waybar 顶栏");
+
+    RowClickCtx *c_pin = (RowClickCtx *)g_new0(RowClickCtx, 1);
+    c_pin->app = app;
+    c_pin->full_id = g_strdup(it->full_id);
+    c_pin->row_widget = row;
+    g_signal_connect_data(pin_btn, "clicked", G_CALLBACK(on_row_pin_clicked),
+                          c_pin, row_click_ctx_free, 0);
+
+    gtk_box_pack_end(GTK_BOX(row), pin_btn, FALSE, FALSE, 0);
+    return row;
+}
+
+static void clear_container_children(GtkWidget *box) {
+    if (!box) return;
+    GList *children = gtk_container_get_children(GTK_CONTAINER(box));
     for (GList *l = children; l != NULL; l = l->next) {
         gtk_widget_destroy(GTK_WIDGET(l->data));
     }
     g_list_free(children);
+}
 
-    int ov = 0;
+static void rebuild_popup_list(TrayApp *app) {
+    if (!app->pinned_list || !app->hidden_list) return;
+
+    clear_container_children(app->pinned_list);
+    clear_container_children(app->hidden_list);
+
+    /* 1. Pinned / On-bar items in exact bar_order */
+    GPtrArray *bar_items = compute_desired_bar_items(app);
+    int pinned_cnt = 0;
+    for (guint i = 0; i < bar_items->len; i++) {
+        TrayItem *it = (TrayItem *)g_ptr_array_index(bar_items, i);
+        if (!it->in_bar) continue;
+        GtkWidget *row = build_item_row(app, it);
+        gtk_box_pack_start(GTK_BOX(app->pinned_list), row, FALSE, FALSE, 0);
+        pinned_cnt++;
+    }
+    g_ptr_array_unref(bar_items);
+
+    /* 2. Hidden / Overflow items */
+    int hidden_cnt = 0;
     for (guint i = 0; i < app->items->len; i++) {
         TrayItem *it = (TrayItem *)g_ptr_array_index(app->items, i);
         if (it->in_bar) continue;
-        ov++;
-
-        GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-        gtk_style_context_add_class(gtk_widget_get_style_context(row), "tray-row");
-
-        GtkWidget *main_btn = gtk_button_new();
-        gtk_style_context_add_class(gtk_widget_get_style_context(main_btn), "tray-row-main");
-        gtk_button_set_relief(GTK_BUTTON(main_btn), GTK_RELIEF_NONE);
-        gtk_widget_set_hexpand(main_btn, TRUE);
-        gtk_widget_set_can_focus(main_btn, TRUE);
-
-        GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-        GtkWidget *icon_w = make_item_icon_widget(it);
-        gtk_widget_set_valign(icon_w, GTK_ALIGN_CENTER);
-
-        GtkWidget *text_col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
-        gtk_widget_set_valign(text_col, GTK_ALIGN_CENTER);
-
-        const char *name = item_display_name(it);
-        GtkWidget *title_lbl = gtk_label_new(name);
-        gtk_style_context_add_class(gtk_widget_get_style_context(title_lbl), "tray-row-title");
-        gtk_label_set_xalign(GTK_LABEL(title_lbl), 0.0f);
-        gtk_label_set_ellipsize(GTK_LABEL(title_lbl), PANGO_ELLIPSIZE_END);
-        gtk_label_set_max_width_chars(GTK_LABEL(title_lbl), 22);
-        gtk_box_pack_start(GTK_BOX(text_col), title_lbl, FALSE, FALSE, 0);
-
-        if (it->tooltip_desc && it->tooltip_desc[0] && strcmp(it->tooltip_desc, name) != 0) {
-            GtkWidget *sub_lbl = gtk_label_new(it->tooltip_desc);
-            gtk_style_context_add_class(gtk_widget_get_style_context(sub_lbl), "tray-row-sub");
-            gtk_label_set_xalign(GTK_LABEL(sub_lbl), 0.0f);
-            gtk_label_set_ellipsize(GTK_LABEL(sub_lbl), PANGO_ELLIPSIZE_END);
-            gtk_label_set_max_width_chars(GTK_LABEL(sub_lbl), 26);
-            gtk_box_pack_start(GTK_BOX(text_col), sub_lbl, FALSE, FALSE, 0);
-        }
-
-        gtk_box_pack_start(GTK_BOX(inner), icon_w, FALSE, FALSE, 0);
-        gtk_box_pack_start(GTK_BOX(inner), text_col, TRUE, TRUE, 0);
-        gtk_container_add(GTK_CONTAINER(main_btn), inner);
-
-        /* Tooltip */
-        if (it->tooltip_desc && it->tooltip_desc[0]) {
-            char tip[768];
-            snprintf(tip, sizeof(tip), "%s\n%s\n左键: 激活 / 右键: 菜单", name, it->tooltip_desc);
-            gtk_widget_set_tooltip_text(main_btn, tip);
-        } else {
-            char tip[320];
-            snprintf(tip, sizeof(tip), "%s\n左键: 激活 / 右键: 菜单", name);
-            gtk_widget_set_tooltip_text(main_btn, tip);
-        }
-
-        RowClickCtx *c1 = (RowClickCtx *)g_new0(RowClickCtx, 1);
-        c1->app = app;
-        c1->full_id = g_strdup(it->full_id);
-        g_signal_connect_data(main_btn, "clicked", G_CALLBACK(on_row_main_clicked), c1, row_click_ctx_free, 0);
-
-        RowClickCtx *c2 = (RowClickCtx *)g_new0(RowClickCtx, 1);
-        c2->app = app;
-        c2->full_id = g_strdup(it->full_id);
-        g_signal_connect_data(main_btn, "button-press-event", G_CALLBACK(on_row_main_button_press), c2, row_click_ctx_free, 0);
-
-        gtk_box_pack_start(GTK_BOX(row), main_btn, TRUE, TRUE, 0);
-
-        if (it->menu_path && it->menu_path[0]) {
-            GtkWidget *menu_btn = gtk_button_new_with_label("󰇙");
-            gtk_style_context_add_class(gtk_widget_get_style_context(menu_btn), "tray-row-menu-btn");
-            gtk_widget_set_valign(menu_btn, GTK_ALIGN_CENTER);
-            gtk_widget_set_tooltip_text(menu_btn, "应用菜单");
-
-            RowClickCtx *c3 = (RowClickCtx *)g_new0(RowClickCtx, 1);
-            c3->app = app;
-            c3->full_id = g_strdup(it->full_id);
-            g_signal_connect_data(menu_btn, "clicked", G_CALLBACK(on_row_menu_clicked), c3, row_click_ctx_free, 0);
-
-            gtk_box_pack_end(GTK_BOX(row), menu_btn, FALSE, FALSE, 0);
-        }
-
-        gtk_box_pack_start(GTK_BOX(app->list_box), row, FALSE, FALSE, 0);
+        GtkWidget *row = build_item_row(app, it);
+        gtk_box_pack_start(GTK_BOX(app->hidden_list), row, FALSE, FALSE, 0);
+        hidden_cnt++;
     }
 
     char cnt_buf[32];
-    snprintf(cnt_buf, sizeof(cnt_buf), "%d", ov);
-    gtk_label_set_text(GTK_LABEL(app->header_count_lbl), cnt_buf);
+    snprintf(cnt_buf, sizeof(cnt_buf), "%d", pinned_cnt);
+    gtk_label_set_text(GTK_LABEL(app->pinned_count_lbl), cnt_buf);
 
-    gtk_widget_show_all(app->list_box);
-    if (ov == 0) {
-        gtk_widget_show(app->empty_lbl);
-        gtk_widget_hide(app->list_box);
+    snprintf(cnt_buf, sizeof(cnt_buf), "%d", hidden_cnt);
+    gtk_label_set_text(GTK_LABEL(app->hidden_count_lbl), cnt_buf);
+
+    gtk_widget_show_all(app->pinned_list);
+    gtk_widget_show_all(app->hidden_list);
+
+    if (pinned_cnt == 0) {
+        gtk_widget_show(app->pinned_empty_lbl);
+        gtk_widget_hide(app->pinned_list);
     } else {
-        gtk_widget_hide(app->empty_lbl);
-        gtk_widget_show(app->list_box);
+        gtk_widget_hide(app->pinned_empty_lbl);
+        gtk_widget_show(app->pinned_list);
+    }
+
+    if (hidden_cnt == 0) {
+        gtk_widget_show(app->hidden_empty_lbl);
+        gtk_widget_hide(app->hidden_list);
+    } else {
+        gtk_widget_hide(app->hidden_empty_lbl);
+        gtk_widget_show(app->hidden_list);
     }
 }
 
 static void show_popup(TrayApp *app) {
-    if (count_overflow(app->items) == 0) return;
+    if (app->items->len == 0) return;
 
     reload_css_if_needed(app, false);
     apply_popup_margins(app);
 
-    /* Refresh SNI metadata for overflow items */
+    /* Refresh SNI metadata only for items not yet loaded so open popup does not churn mid-click */
     for (guint i = 0; i < app->items->len; i++) {
         TrayItem *it = (TrayItem *)g_ptr_array_index(app->items, i);
-        if (!it->in_bar) {
+        if (!it->props_loaded) {
             fetch_item_properties_async(app, it);
         }
     }
@@ -1273,9 +2025,19 @@ static void show_popup(TrayApp *app) {
     rebuild_popup_list(app);
     gtk_widget_show_all(app->backdrop);
     gtk_widget_show_all(app->popup);
-    if (count_overflow(app->items) > 0) {
-        gtk_widget_hide(app->empty_lbl);
+
+    /* Re-apply empty hint visibility after show_all */
+    if (count_in_bar(app->items) > 0) {
+        gtk_widget_hide(app->pinned_empty_lbl);
+    } else {
+        gtk_widget_hide(app->pinned_list);
     }
+    if (count_overflow(app->items) > 0) {
+        gtk_widget_hide(app->hidden_empty_lbl);
+    } else {
+        gtk_widget_hide(app->hidden_list);
+    }
+
     gtk_window_present(GTK_WINDOW(app->popup));
 
     app->is_visible = true;
@@ -1285,6 +2047,7 @@ static void show_popup(TrayApp *app) {
 
 static void hide_popup(TrayApp *app) {
     if (!app->is_visible) return;
+    cancel_drag(app);
     app->is_visible = false;
     app->submenu_open = false;
     set_visible_marker(app, false);
@@ -1297,15 +2060,20 @@ static gboolean on_backdrop_press(GtkWidget *w, GdkEventButton *e, gpointer user
     (void)w;
     (void)e;
     TrayApp *app = (TrayApp *)user_data;
-    if (app->submenu_open) return TRUE;
+    if (app->submenu_open || app->press_pending || app->drag_active) return TRUE;
     hide_popup(app);
     return TRUE;
 }
 
 static gboolean on_key_press(GtkWidget *w, GdkEventKey *e, gpointer user_data) {
     (void)w;
+    TrayApp *app = (TrayApp *)user_data;
     if (e->keyval == GDK_KEY_Escape) {
-        hide_popup((TrayApp *)user_data);
+        if (app->drag_active) {
+            cancel_drag(app);
+        } else {
+            hide_popup(app);
+        }
         return TRUE;
     }
     return FALSE;
@@ -1368,33 +2136,84 @@ static void build_ui(TrayApp *app) {
     gtk_layer_set_anchor(GTK_WINDOW(app->popup), GTK_LAYER_SHELL_EDGE_RIGHT, TRUE);
     apply_popup_margins(app);
 
-    GtkWidget *card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
-    gtk_style_context_add_class(gtk_widget_get_style_context(card), "tray-card");
-    gtk_widget_set_size_request(card, PANEL_WIDTH_PX, -1);
-    gtk_container_add(GTK_CONTAINER(app->popup), card);
+    app->card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_style_context_add_class(gtk_widget_get_style_context(app->card), "tray-card");
+    gtk_widget_set_size_request(app->card, PANEL_WIDTH_PX, -1);
+    gtk_container_add(GTK_CONTAINER(app->popup), app->card);
 
+    /* Top panel header */
     GtkWidget *hdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     gtk_style_context_add_class(gtk_widget_get_style_context(hdr), "tray-header");
-    GtkWidget *hdr_title = gtk_label_new("后台托盘应用");
+    GtkWidget *hdr_title = gtk_label_new("托盘应用管理");
     gtk_style_context_add_class(gtk_widget_get_style_context(hdr_title), "tray-header-title");
     gtk_label_set_xalign(GTK_LABEL(hdr_title), 0.0f);
-    app->header_count_lbl = gtk_label_new("0");
-    gtk_style_context_add_class(gtk_widget_get_style_context(app->header_count_lbl), "tray-header-count");
+    app->hdr_hint_lbl = gtk_label_new("拖动调整显示与隐藏");
+    gtk_style_context_add_class(gtk_widget_get_style_context(app->hdr_hint_lbl), "tray-header-hint");
     gtk_box_pack_start(GTK_BOX(hdr), hdr_title, TRUE, TRUE, 0);
-    gtk_box_pack_end(GTK_BOX(hdr), app->header_count_lbl, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(card), hdr, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(hdr), app->hdr_hint_lbl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(app->card), hdr, FALSE, FALSE, 0);
 
-    GtkWidget *sep = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk_style_context_add_class(gtk_widget_get_style_context(sep), "tray-sep");
-    gtk_box_pack_start(GTK_BOX(card), sep, FALSE, FALSE, 0);
+    GtkWidget *top_sep = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(top_sep), "tray-sep");
+    gtk_box_pack_start(GTK_BOX(app->card), top_sep, FALSE, FALSE, 0);
 
-    app->list_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
-    gtk_style_context_add_class(gtk_widget_get_style_context(app->list_box), "tray-list");
-    gtk_box_pack_start(GTK_BOX(card), app->list_box, FALSE, FALSE, 0);
+    /* Zone 1: Pinned on Waybar top bar */
+    app->pinned_zone = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
+    gtk_style_context_add_class(gtk_widget_get_style_context(app->pinned_zone), "tray-zone");
+    gtk_style_context_add_class(gtk_widget_get_style_context(app->pinned_zone), "tray-zone-pinned");
 
-    app->empty_lbl = gtk_label_new("没有隐藏的后台应用");
-    gtk_style_context_add_class(gtk_widget_get_style_context(app->empty_lbl), "tray-empty");
-    gtk_box_pack_start(GTK_BOX(card), app->empty_lbl, FALSE, FALSE, 0);
+    GtkWidget *phdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_style_context_add_class(gtk_widget_get_style_context(phdr), "tray-section-hdr");
+    GtkWidget *ptitle = gtk_label_new("󰐃  顶栏显示");
+    gtk_style_context_add_class(gtk_widget_get_style_context(ptitle), "tray-section-title");
+    gtk_style_context_add_class(gtk_widget_get_style_context(ptitle), "pinned");
+    gtk_label_set_xalign(GTK_LABEL(ptitle), 0.0f);
+    app->pinned_count_lbl = gtk_label_new("0");
+    gtk_style_context_add_class(gtk_widget_get_style_context(app->pinned_count_lbl), "tray-header-count");
+    gtk_box_pack_start(GTK_BOX(phdr), ptitle, TRUE, TRUE, 0);
+    gtk_box_pack_end(GTK_BOX(phdr), app->pinned_count_lbl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(app->pinned_zone), phdr, FALSE, FALSE, 0);
+
+    app->pinned_list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    gtk_style_context_add_class(gtk_widget_get_style_context(app->pinned_list), "tray-list");
+    gtk_box_pack_start(GTK_BOX(app->pinned_zone), app->pinned_list, FALSE, FALSE, 0);
+
+    app->pinned_empty_lbl = gtk_label_new("拖动应用到此处或顶栏方向以显示");
+    gtk_style_context_add_class(gtk_widget_get_style_context(app->pinned_empty_lbl), "tray-drop-hint");
+    gtk_box_pack_start(GTK_BOX(app->pinned_zone), app->pinned_empty_lbl, FALSE, FALSE, 0);
+
+    gtk_box_pack_start(GTK_BOX(app->card), app->pinned_zone, FALSE, FALSE, 0);
+
+    /* Divider between pinned zone and hidden zone */
+    app->zone_sep = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(app->zone_sep), "tray-sep");
+    gtk_box_pack_start(GTK_BOX(app->card), app->zone_sep, FALSE, FALSE, 0);
+
+    /* Zone 2: Hidden / Overflow apps */
+    app->hidden_zone = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
+    gtk_style_context_add_class(gtk_widget_get_style_context(app->hidden_zone), "tray-zone");
+    gtk_style_context_add_class(gtk_widget_get_style_context(app->hidden_zone), "tray-zone-hidden");
+
+    GtkWidget *hhdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_style_context_add_class(gtk_widget_get_style_context(hhdr), "tray-section-hdr");
+    GtkWidget *htitle = gtk_label_new("󰈉  隐藏区域");
+    gtk_style_context_add_class(gtk_widget_get_style_context(htitle), "tray-section-title");
+    gtk_label_set_xalign(GTK_LABEL(htitle), 0.0f);
+    app->hidden_count_lbl = gtk_label_new("0");
+    gtk_style_context_add_class(gtk_widget_get_style_context(app->hidden_count_lbl), "tray-header-count");
+    gtk_box_pack_start(GTK_BOX(hhdr), htitle, TRUE, TRUE, 0);
+    gtk_box_pack_end(GTK_BOX(hhdr), app->hidden_count_lbl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(app->hidden_zone), hhdr, FALSE, FALSE, 0);
+
+    app->hidden_list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    gtk_style_context_add_class(gtk_widget_get_style_context(app->hidden_list), "tray-list");
+    gtk_box_pack_start(GTK_BOX(app->hidden_zone), app->hidden_list, FALSE, FALSE, 0);
+
+    app->hidden_empty_lbl = gtk_label_new("拖动应用到此处以从顶栏隐藏");
+    gtk_style_context_add_class(gtk_widget_get_style_context(app->hidden_empty_lbl), "tray-drop-hint");
+    gtk_box_pack_start(GTK_BOX(app->hidden_zone), app->hidden_empty_lbl, FALSE, FALSE, 0);
+
+    gtk_box_pack_start(GTK_BOX(app->card), app->hidden_zone, FALSE, FALSE, 0);
 }
 
 /* ===================== Control Interface Status Emission ===================== */
@@ -1502,10 +2321,9 @@ static GVariant *handle_watcher_get_property(GDBusConnection *conn, const gchar 
     if (strcmp(property_name, "RegisteredStatusNotifierItems") == 0) {
         GVariantBuilder b;
         g_variant_builder_init(&b, G_VARIANT_TYPE("as"));
-        for (guint i = 0; i < app->items->len; i++) {
-            TrayItem *it = (TrayItem *)g_ptr_array_index(app->items, i);
-            if (it->in_bar) {
-                g_variant_builder_add(&b, "s", it->full_id);
+        if (app->bar_order) {
+            for (guint i = 0; i < app->bar_order->len; i++) {
+                g_variant_builder_add(&b, "s", (const char *)g_ptr_array_index(app->bar_order, i));
             }
         }
         return g_variant_builder_end(&b);
@@ -1549,6 +2367,7 @@ static void handle_control_method(GDBusConnection *conn, const gchar *sender,
     }
     if (strcmp(method_name, "ReloadConfig") == 0) {
         load_config_file(app->conf_path, &app->cfg);
+        load_pinned_keys(app);
         rebalance_items(app, true);
         if (app->is_visible) {
             apply_popup_margins(app);
@@ -1611,7 +2430,7 @@ static void on_sni_item_signal(GDBusConnection *conn, const gchar *sender_name,
     TrayApp *app = (TrayApp *)user_data;
 
     TrayItem *it = find_item_by_owner_path(app, sender_name, object_path);
-    if (it && !it->in_bar) {
+    if (it && (!it->props_loaded || !it->in_bar || app->is_visible)) {
         fetch_item_properties_async(app, it);
     }
 }
@@ -1660,7 +2479,6 @@ static void apply_seeded_items(TrayApp *app) {
         if (!slash) continue;
         char *bus = g_strndup(full, (gsize)(slash - full));
 
-        /* Verify item owner is still alive on session bus */
         GVariant *ow = g_dbus_connection_call_sync(
             app->conn, "org.freedesktop.DBus", "/org/freedesktop/DBus",
             "org.freedesktop.DBus", "GetNameOwner",
@@ -1728,8 +2546,6 @@ static void maybe_takeover_from_waybar(TrayApp *app) {
     if (!get_pid_comm((pid_t)pid, comm, sizeof(comm))) return;
     if (strcmp(comm, "waybar") != 0 && strcmp(comm, ".waybar-wrapped") != 0) return;
 
-    /* Waybar won the startup race: preserve registered items, stop Waybar so our queued
-     * RequestName immediately claims org.kde.StatusNotifierWatcher, then reload Waybar. */
     app->takeover_in_progress = true;
     app->need_restart_waybar = true;
     seed_items_from_existing_watcher(app);
@@ -1766,6 +2582,7 @@ static gboolean on_conf_reload_debounced(gpointer user_data) {
     TrayApp *app = (TrayApp *)user_data;
     app->conf_reload_timer = 0;
     load_config_file(app->conf_path, &app->cfg);
+    load_pinned_keys(app);
     rebalance_items(app, true);
     if (app->is_visible) {
         apply_popup_margins(app);
@@ -1794,6 +2611,7 @@ static void on_conf_changed(GFileMonitor *mon, GFile *file, GFile *other,
 
 static gboolean on_sigterm(gpointer user_data) {
     TrayApp *app = (TrayApp *)user_data;
+    cancel_drag(app);
     set_visible_marker(app, false);
     unlink_if_mine(app->pid_file);
     gtk_main_quit();
@@ -1803,6 +2621,7 @@ static gboolean on_sigterm(gpointer user_data) {
 static gboolean on_sighup(gpointer user_data) {
     TrayApp *app = (TrayApp *)user_data;
     load_config_file(app->conf_path, &app->cfg);
+    load_pinned_keys(app);
     rebalance_items(app, true);
     return G_SOURCE_CONTINUE;
 }
@@ -1812,10 +2631,12 @@ static gboolean on_sighup(gpointer user_data) {
 static int run_daemon(int argc, char **argv) {
     TrayApp app;
     memset(&app, 0, sizeof(app));
-    init_paths(&app);
     app.items = g_ptr_array_new_with_free_func(tray_item_free);
     app.hosts = g_ptr_array_new_with_free_func(tray_host_free);
     app.seed_items = g_ptr_array_new_with_free_func(g_free);
+    app.pinned_keys = g_ptr_array_new_with_free_func(g_free);
+    app.bar_order = g_ptr_array_new_with_free_func(g_free);
+    init_paths(&app);
 
     gtk_init(&argc, &argv);
 
@@ -1828,7 +2649,6 @@ static int run_daemon(int argc, char **argv) {
         return 1;
     }
 
-    /* Check if another daemon instance is already active */
     GVariant *existing = g_dbus_connection_call_sync(
         app.conn, "org.freedesktop.DBus", "/org/freedesktop/DBus",
         "org.freedesktop.DBus", "NameHasOwner",
@@ -1840,7 +2660,6 @@ static int run_daemon(int argc, char **argv) {
         g_variant_get(existing, "(b)", &owned);
         g_variant_unref(existing);
         if (owned) {
-            /* Already running; exit cleanly without duplicating */
             return 0;
         }
     }
@@ -1897,7 +2716,6 @@ static int run_daemon(int argc, char **argv) {
         on_watcher_name_acquired, on_watcher_name_lost, &app, NULL
     );
 
-    /* Monitor tray-panel.conf for live hot-reload */
     GFile *cf = g_file_new_for_path(app.conf_path);
     app.conf_monitor = g_file_monitor_file(cf, G_FILE_MONITOR_NONE, NULL, NULL);
     g_object_unref(cf);
@@ -1921,9 +2739,12 @@ static int run_daemon(int argc, char **argv) {
     if (app.snw_reg_id) g_dbus_connection_unregister_object(app.conn, app.snw_reg_id);
     if (app.ctrl_reg_id) g_dbus_connection_unregister_object(app.conn, app.ctrl_reg_id);
     g_object_unref(app.conn);
+    free_config_fields(&app.cfg);
     g_ptr_array_unref(app.items);
     g_ptr_array_unref(app.hosts);
     g_ptr_array_unref(app.seed_items);
+    g_ptr_array_unref(app.pinned_keys);
+    g_ptr_array_unref(app.bar_order);
     return 0;
 }
 
@@ -2073,11 +2894,18 @@ static int run_control_call(const char *method) {
 /* ===================== Headless Self-Test ===================== */
 
 static int run_self_test(void) {
-    /* 1. Config parsing */
+    /* 1. Config parsing (pinned mode + default pinned_apps + legacy auto fields) */
     char tmp_path[] = "/tmp/waybar-tray-conf-XXXXXX";
     int fd = mkstemp(tmp_path);
     if (fd < 0) return 1;
-    const char *sample_conf = "# test\nmax_visible = 4\ngap_px = 6\nbar_height_px = 40\nright_margin_px = 280\n";
+    const char *sample_conf =
+        "# test\n"
+        "mode = pinned\n"
+        "max_visible = 4\n"
+        "gap_px = 6\n"
+        "bar_height_px = 40\n"
+        "right_margin_px = 280\n"
+        "pinned_apps = fcitx, title:WeChat\n";
     if (write(fd, sample_conf, strlen(sample_conf)) < 0) {
         close(fd);
         unlink(tmp_path);
@@ -2086,59 +2914,107 @@ static int run_self_test(void) {
     close(fd);
 
     TrayConfig cfg;
+    memset(&cfg, 0, sizeof(cfg));
     load_config_file(tmp_path, &cfg);
     unlink(tmp_path);
-    if (cfg.max_visible != 4 || cfg.gap_px != 6 || cfg.bar_height_px != 40 || cfg.right_margin_px != 280) {
+    if (!cfg.pinned_mode || cfg.max_visible != 4 || cfg.gap_px != 6
+        || cfg.bar_height_px != 40 || cfg.right_margin_px != 280
+        || cfg.default_pinned->len != 2) {
         fprintf(stderr, "FAIL config parsing\n");
+        free_config_fields(&cfg);
         return 1;
     }
+    free_config_fields(&cfg);
 
-    /* 2. Overflow slicing, promotion on removal, and dynamic max_visible rebalance */
+    /* 2. Pinned mode: explicit drag-pin, reorder, unpin, and persistence */
+    char pin_path[] = "/tmp/waybar-tray-pin-XXXXXX";
+    int pfd = mkstemp(pin_path);
+    if (pfd < 0) return 1;
+    close(pfd);
+    unlink(pin_path);
+
     TrayApp app;
     memset(&app, 0, sizeof(app));
+    app.cfg.pinned_mode = true;
     app.cfg.max_visible = 3;
+    snprintf(app.pinned_path, sizeof(app.pinned_path), "%s", pin_path);
     app.items = g_ptr_array_new_with_free_func(tray_item_free);
     app.hosts = g_ptr_array_new_with_free_func(tray_host_free);
+    app.pinned_keys = g_ptr_array_new_with_free_func(g_free);
+    app.bar_order = g_ptr_array_new_with_free_func(g_free);
 
     add_tray_item(&app, ":1.1", "/StatusNotifierItem", ":1.1", false);
     add_tray_item(&app, ":1.2", "/StatusNotifierItem", ":1.2", false);
     add_tray_item(&app, ":1.3", "/StatusNotifierItem", ":1.3", false);
-    add_tray_item(&app, ":1.4", "/StatusNotifierItem", ":1.4", false);
-    add_tray_item(&app, ":1.5", "/StatusNotifierItem", ":1.5", false);
-    /* Duplicate should be ignored */
-    if (add_tray_item(&app, ":1.4", "/StatusNotifierItem", ":1.4", false)) {
-        fprintf(stderr, "FAIL duplicate accepted\n");
-        return 1;
-    }
-    if (count_in_bar(app.items) != 3 || count_overflow(app.items) != 2) {
-        fprintf(stderr, "FAIL initial split: bar=%d ov=%d\n",
+
+    TrayItem *it1 = find_item_by_full_id(&app, ":1.1/StatusNotifierItem");
+    TrayItem *it2 = find_item_by_full_id(&app, ":1.2/StatusNotifierItem");
+    TrayItem *it3 = find_item_by_full_id(&app, ":1.3/StatusNotifierItem");
+    it1->id = g_strdup("fcitx");
+    it2->id = g_strdup("chrome_status_icon_1");
+    it2->title = g_strdup("WeChat");
+    it3->id = g_strdup("flameshot");
+
+    /* Initially all hidden in pinned mode when pinned_keys is empty */
+    rebalance_items(&app, false);
+    if (count_in_bar(app.items) != 0 || count_overflow(app.items) != 3) {
+        fprintf(stderr, "FAIL initial pinned split: bar=%d ov=%d\n",
                 count_in_bar(app.items), count_overflow(app.items));
         return 1;
     }
 
-    /* Remove visible item -> 4th item should promote to bar */
-    remove_items_for_owner(&app, ":1.2", false);
-    if (count_in_bar(app.items) != 3 || count_overflow(app.items) != 1) {
-        fprintf(stderr, "FAIL promotion: bar=%d ov=%d\n",
-                count_in_bar(app.items), count_overflow(app.items));
-        return 1;
-    }
-    TrayItem *promoted = find_item_by_full_id(&app, ":1.4/StatusNotifierItem");
-    if (!promoted || !promoted->in_bar) {
-        fprintf(stderr, "FAIL :1.4 did not promote to bar\n");
+    /* Pin WeChat (generic chrome_status_icon_1 -> should key by title:WeChat) then fcitx at slot 0 */
+    pin_item_at_visual_index(&app, it2, 0, false);
+    pin_item_at_visual_index(&app, it1, 0, false);
+    if (count_in_bar(app.items) != 2 || count_overflow(app.items) != 1
+        || app.bar_order->len != 2
+        || strcmp((const char *)g_ptr_array_index(app.bar_order, 0), it1->full_id) != 0
+        || strcmp((const char *)g_ptr_array_index(app.bar_order, 1), it2->full_id) != 0) {
+        fprintf(stderr, "FAIL pin & order\n");
         return 1;
     }
 
-    /* Lower max_visible dynamically to 2 -> 3rd item moves to overflow */
+    /* Reorder: drag WeChat above fcitx (visual index 0) */
+    pin_item_at_visual_index(&app, it2, 0, false);
+    if (strcmp((const char *)g_ptr_array_index(app.bar_order, 0), it2->full_id) != 0
+        || strcmp((const char *)g_ptr_array_index(app.bar_order, 1), it1->full_id) != 0) {
+        fprintf(stderr, "FAIL reorder pinned items\n");
+        return 1;
+    }
+
+    /* Reload persisted pinned keys from disk & verify WeChat still matches even with new bus/chrome_status_icon_2 */
+    load_pinned_keys(&app);
+    g_free(it2->id);
+    it2->id = g_strdup("chrome_status_icon_2");
+    rebalance_items(&app, false);
+    if (!it2->in_bar || !it1->in_bar || it3->in_bar) {
+        fprintf(stderr, "FAIL persisted reload match\n");
+        return 1;
+    }
+
+    /* Unpin fcitx -> hidden */
+    unpin_item(&app, it1, false);
+    if (count_in_bar(app.items) != 1 || it1->in_bar || !it2->in_bar) {
+        fprintf(stderr, "FAIL unpin item\n");
+        return 1;
+    }
+    unlink(pin_path);
+
+    /* 3. Legacy auto mode slicing & promotion */
+    app.cfg.pinned_mode = false;
     app.cfg.max_visible = 2;
     rebalance_items(&app, false);
-    if (count_in_bar(app.items) != 2 || count_overflow(app.items) != 2) {
-        fprintf(stderr, "FAIL rebalance: bar=%d ov=%d\n",
-                count_in_bar(app.items), count_overflow(app.items));
+    if (count_in_bar(app.items) != 2 || count_overflow(app.items) != 1) {
+        fprintf(stderr, "FAIL auto mode split\n");
+        return 1;
+    }
+    remove_items_for_owner(&app, ":1.1", false);
+    if (count_in_bar(app.items) != 2 || count_overflow(app.items) != 0) {
+        fprintf(stderr, "FAIL auto mode promotion\n");
         return 1;
     }
 
-    /* 3. ARGB32 big-endian -> RGBA GdkPixbuf */
+    /* 4. ARGB32 big-endian -> RGBA GdkPixbuf */
     uint8_t argb[4 * 4 * 4];
     for (size_t i = 0; i < sizeof(argb); i += 4) {
         argb[i + 0] = 0xFF; /* A */
@@ -2153,22 +3029,28 @@ static int run_self_test(void) {
     }
     g_object_unref(pb);
 
-    /* 4. JSON formatting & escaping */
+    /* 5. JSON formatting & escaping */
     const char *names[] = {"WeChat \"Beta\"", "Telegram\nDesktop"};
+    char *j0 = format_waybar_json(0, 0, 3, false, NULL, 0);
     char *j1 = format_waybar_json(0, 3, 3, false, NULL, 0);
     char *j2 = format_waybar_json(2, 5, 3, false, names, 2);
-    if (strstr(j1, "\"text\":\"\"") == NULL
+    if (strstr(j0, "\"class\":\"empty\"") == NULL
+        || strstr(j1, "\"class\":\"all-pinned\"") == NULL
         || strstr(j2, "+2") == NULL
         || strstr(j2, "WeChat \\\"Beta\\\"") == NULL) {
-        fprintf(stderr, "FAIL json format: j1=%s j2=%s\n", j1, j2);
+        fprintf(stderr, "FAIL json format: j0=%s j1=%s j2=%s\n", j0, j1, j2);
         return 1;
     }
+    g_free(j0);
     g_free(j1);
     g_free(j2);
+    free_config_fields(&app.cfg);
     g_ptr_array_unref(app.items);
     g_ptr_array_unref(app.hosts);
+    g_ptr_array_unref(app.pinned_keys);
+    g_ptr_array_unref(app.bar_order);
 
-    printf("OK C11 tray watcher, overflow slicing, promotion, pixmap, and JSON helpers\n");
+    printf("OK C11 tray watcher, drag-pinning, ordering, persistence, pixmap, and JSON helpers\n");
     return 0;
 }
 
