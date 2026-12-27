@@ -55,7 +55,7 @@ window#waybar.hidden {
 #clock,
 #custom-mpris,
 #pulseaudio,
-#custom-power {
+#battery {
     padding: 0 10px;
     margin: 2px 2px;
     border-radius: 8px;
@@ -75,7 +75,7 @@ window#waybar.hidden {
 #clock:hover,
 #custom-mpris:hover,
 #pulseaudio:hover,
-#custom-power:hover {
+#battery:hover {
     background-color: @hover-bg;
 }
 
@@ -295,10 +295,21 @@ window#waybar.hidden {
     color: @accent-lavender;
 }
 
-/* ---- 电源 ---- */
-#custom-power {
+/* ---- 电池 / 电源 ---- */
+#battery {
+    color: @accent-green;
+}
+#battery.charging,
+#battery.plugged,
+#battery.full {
+    color: @accent-green;
+}
+#battery.warning:not(.charging) {
+    color: @accent-yellow;
+}
+#battery.critical:not(.charging) {
     color: @accent-red;
-    font-size: 15px;
+    font-weight: bold;
 }
 
 /* ---- 提示框 ---- */

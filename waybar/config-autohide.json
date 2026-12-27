@@ -35,7 +35,7 @@
       "memory",
       "pulseaudio",
       "custom/theme",
-      "custom/power"
+      "battery"
     ],
     "custom/spacer-left": {
       "format": " ",
@@ -175,10 +175,44 @@
       "on-click": "~/.config/waybar/scripts/theme.sh --toggle",
       "on-click-right": "~/.config/waybar/scripts/theme.sh --auto"
     },
-    "custom/power": {
-      "format": "⏻",
+    "battery": {
+      "interval": 10,
+      "states": {
+        "warning": 30,
+        "critical": 15
+      },
+      "format": "{icon}  {capacity}%",
+      "format-full": "󰁹  {capacity}%",
+      "format-icons": {
+        "default": [
+          "󰂎",
+          "󰁺",
+          "󰁻",
+          "󰁼",
+          "󰁽",
+          "󰁾",
+          "󰁿",
+          "󰂀",
+          "󰂁",
+          "󰂂",
+          "󰁹"
+        ],
+        "charging": [
+          "󰢟",
+          "󰢜",
+          "󰂆",
+          "󰂇",
+          "󰂈",
+          "󰢝",
+          "󰂉",
+          "󰢞",
+          "󰂊",
+          "󰂋",
+          "󰂅"
+        ]
+      },
       "tooltip": true,
-      "tooltip-format": "Power Menu",
+      "tooltip-format": "Battery: {capacity}%\n{timeTo}\nPower: {power:.1f}W\nHealth: {health}% ({cycles} cycles)\nLeft-click: Power Menu",
       "menu": "on-click",
       "menu-file": "$HOME/.config/waybar/menus/power_menu.xml",
       "menu-actions": {
