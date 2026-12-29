@@ -20,3 +20,6 @@
 
 ;; 日历扩展（Doom `:app calendar' 含 calfw/calfw-org/calfw-ical/org-gcal，不含 `calfw-gcal'）
 (package! calfw-gcal)
+
+;; agent-shell 启动本地agnet cli
+(package! agent-shell)
