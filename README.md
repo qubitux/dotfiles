@@ -22,6 +22,7 @@
 | `windows-manager` | `niri` | `windows-manager/niri/niri/{config.kdl,dms}` | `~/.config/niri/*` | symlink | Niri 合成器配置（`git subtree`） |
 | `windows-manager` | `hypr` | `windows-manager/hypr/hyprland.conf` | `~/.config/hypr/hyprland.conf` | symlink | Hyprland 配置 |
 | `desktop-utils` | `waybar` | `desktop-utils/waybar/{config,config-autohide.json,style.css,menus,calendar,tray,workspaces,themes,scripts}` | `~/.config/waybar/*`, `~/.local/state/waybar/theme.css` | symlink / create | Waybar 状态栏、C11 日历/托盘溢出/工作区/自动隐藏配置、昼夜主题初始状态 |
+| `desktop-utils` | `quickshell` | `desktop-utils/quickshell/` | `~/.config/quickshell` | symlink | Quickshell 琉璃状态栏（复刻 Waybar 三段式布局、Hyprland 工作区、昼夜主题与弹窗） |
 | `desktop-utils` | `rofi` | `desktop-utils/waybar/rofi/{config.rasi,launcher.rasi,scripts}` | `~/.config/rofi/*`, `~/.local/state/waybar/rofi-theme.rasi` | symlink / create | Rofi 原生 Wayland 启动器与 Lua 分类引擎 |
 | `desktop-utils` | `fuzzel` | `desktop-utils/waybar/fuzzel/fuzzel.ini` | `~/.config/fuzzel/fuzzel.ini`, `~/.local/state/waybar/fuzzel-theme.ini` | symlink / create | Fuzzel 轻量启动器 |
 | `desktop-utils` | `mako` | `desktop-utils/mako/config` | `~/.config/mako/config` | symlink | Mako 通知配置 |
