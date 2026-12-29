@@ -1,0 +1,1160 @@
+#!/usr/bin/env python3
+"""
+scripts/wm-deps — Hyprland & Niri 窗口管理器依赖管理工具
+
+支持：
+  - list        按「共同依赖 / Hyprland 独有 / Niri 独有」分组查看并检测安装状态
+  - show        查看单个依赖的完整信息（包名、前置条件、查询网站、被依赖关系）
+  - deps        查看「依赖的依赖」（清单依赖树 + 系统包管理器底层依赖 + 前置条件与文档网址）
+  - add         添加新依赖（支持 CLI 参数与交互式引导）
+  - edit        修改已有依赖的任意字段（所属 WM、级别、包名、前置依赖、前置条件、文档链接等）
+  - remove/rm   从单个 WM 移除或彻底删除依赖
+  - scan        扫描 Hyprland / Niri 配置文件发现未登记命令（可选 --sync 自动写入）
+  - install-cmd 按分组与发行版生成安装命令
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import unicodedata
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_DB = Path(__file__).resolve().parent / "wm-deps.json"
+VALID_WMS = ("hypr", "niri")
+VALID_LEVELS = ("required", "optional")
+VALID_CHECK_TYPES = ("bin", "portal", "lua54")
+VALID_DISTROS = ("arch", "debian", "fedora", "nixos")
+
+IGNORED_SCAN_TOKENS = {
+    "", "sh", "bash", "zsh", "env", "exec", "command", "pkill", "pgrep",
+    "kill", "killall", "true", "false", "test", "[", "if", "then", "else",
+    "fi", "sleep", "nohup", "setsid", "systemctl", "loginctl", "||", "&&",
+    ";", "&",
+}
+
+
+class Palette:
+    def __init__(self, enabled: bool) -> None:
+        self.reset = "\033[0m" if enabled else ""
+        self.bold = "\033[1m" if enabled else ""
+        self.dim = "\033[2m" if enabled else ""
+        self.red = "\033[31m" if enabled else ""
+        self.green = "\033[32m" if enabled else ""
+        self.yellow = "\033[33m" if enabled else ""
+        self.blue = "\033[34m" if enabled else ""
+        self.magenta = "\033[35m" if enabled else ""
+        self.cyan = "\033[36m" if enabled else ""
+
+
+def display_width(text: str) -> int:
+    w = 0
+    for ch in text:
+        if unicodedata.combining(ch):
+            continue
+        eaw = unicodedata.east_asian_width(ch)
+        w += 2 if eaw in ("W", "F") else 1
+    return w
+
+
+def pad_right(text: str, width: int) -> str:
+    cur = display_width(text)
+    if cur >= width:
+        return text
+    return text + " " * (width - cur)
+
+
+def detect_distro() -> str:
+    os_release = Path("/etc/os-release")
+    if os_release.is_file():
+        kv: dict[str, str] = {}
+        for line in os_release.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                kv[k.strip()] = v.strip().strip('"').strip("'")
+        tokens = f" {kv.get('ID', '')} {kv.get('ID_LIKE', '')} ".lower()
+        if " nixos " in tokens:
+            return "nixos"
+        if any(x in tokens for x in (" arch ", " endeavouros ", " manjaro ", " cachyos ")):
+            return "arch"
+        if any(x in tokens for x in (" debian ", " ubuntu ")):
+            return "debian"
+        if " fedora " in tokens:
+            return "fedora"
+    return "other"
+
+
+def load_db(db_path: Path) -> dict[str, Any]:
+    if not db_path.is_file():
+        sys.exit(f"错误: 未找到依赖清单文件: {db_path}")
+    try:
+        return json.loads(db_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        sys.exit(f"错误: 依赖清单 JSON 解析失败 ({db_path}): {exc}")
+
+
+def save_db(db_path: Path, data: dict[str, Any]) -> None:
+    # 保持依赖键名有序（大小写不敏感），便于 git diff 阅读
+    deps = data.get("dependencies", {})
+    data["dependencies"] = dict(sorted(deps.items(), key=lambda item: item[0].lower()))
+    db_path.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def detect_lua54() -> str | None:
+    for candidate in ("rofi-lua", "lua5.4", "lua54", "lua"):
+        path = shutil.which(candidate)
+        if not path:
+            continue
+        try:
+            res = subprocess.run(
+                [path, "-e", "io.write(_VERSION)"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            if res.stdout.strip() == "Lua 5.4":
+                return path
+        except OSError:
+            pass
+    return None
+
+
+def detect_portal(target: str) -> str | None:
+    home = Path.home()
+    candidates = [
+        Path("/usr/lib") / target,
+        Path("/usr/libexec") / target,
+        Path("/usr/lib/xdg-desktop-portal") / target,
+        Path("/run/current-system/sw/libexec") / target,
+        home / ".nix-profile/libexec" / target,
+    ]
+    for p in candidates:
+        if p.is_file() and os.access(p, os.X_OK):
+            return str(p)
+
+    prefix = "xdg-desktop-portal-"
+    if target.startswith(prefix):
+        short = target[len(prefix):]
+        data_dirs = os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")
+        for d in data_dirs:
+            if not d:
+                continue
+            portal_file = Path(d) / "xdg-desktop-portal/portals" / f"{short}.portal"
+            if portal_file.is_file():
+                return str(portal_file)
+    return None
+
+
+def resolve_installed_path(entry: dict[str, Any]) -> str | None:
+    chk = entry.get("check", {})
+    ctype = chk.get("type", "bin")
+    target = chk.get("target", "")
+    if ctype == "bin":
+        return shutil.which(target)
+    if ctype == "portal":
+        return detect_portal(target)
+    if ctype == "lua54":
+        return detect_lua54()
+    return None
+
+
+def package_for_distro(name: str, entry: dict[str, Any], distro: str) -> str:
+    pkgs = entry.get("packages", {})
+    return pkgs.get(distro) or pkgs.get("arch") or name
+
+
+def partition_deps(deps: dict[str, Any]) -> tuple[list[str], list[str], list[str]]:
+    common: list[str] = []
+    hypr_only: list[str] = []
+    niri_only: list[str] = []
+    for name in sorted(deps.keys(), key=lambda s: s.lower()):
+        wms = set(deps[name].get("wms", []))
+        in_h = "hypr" in wms
+        in_n = "niri" in wms
+        if in_h and in_n:
+            common.append(name)
+        elif in_h:
+            hypr_only.append(name)
+        elif in_n:
+            niri_only.append(name)
+    return common, hypr_only, niri_only
+
+
+def reverse_dependents(deps: dict[str, Any], target: str) -> list[str]:
+    result = [
+        name for name, entry in deps.items()
+        if target in entry.get("requires", [])
+    ]
+    return sorted(result, key=lambda s: s.lower())
+
+
+def format_install_cmd(pkgs: list[str], distro: str) -> str:
+    dedup = list(dict.fromkeys(p for p in pkgs if p))
+    if not dedup:
+        return ""
+    joined = " ".join(dedup)
+    if distro == "arch":
+        return f"sudo pacman -S --needed {joined}"
+    if distro == "debian":
+        return f"sudo apt install {joined}"
+    if distro == "fedora":
+        return f"sudo dnf install {joined}"
+    if distro == "nixos":
+        return f"# 在 nixos-config / home.packages 中加入: {joined}"
+    return f"# 请通过包管理器安装: {joined}"
+
+
+# ---- 系统包管理器底层依赖查询 ----
+
+def query_pacman_pkg(pkg: str) -> tuple[list[str], list[str], str] | None:
+    """返回 (depends_on, optional_deps, source_mode['local'|'sync'])"""
+    for flag, mode in (("-Qi", "local"), ("-Si", "sync")):
+        try:
+            res = subprocess.run(
+                ["pacman", flag, pkg],
+                capture_output=True,
+                text=True,
+                env={**os.environ, "LC_ALL": "C"},
+                timeout=5,
+            )
+        except OSError:
+            return None
+        if res.returncode != 0:
+            continue
+
+        depends: list[str] = []
+        optdeps: list[str] = []
+        in_opt = False
+        for line in res.stdout.splitlines():
+            if line.startswith("Depends On"):
+                in_opt = False
+                val = line.split(":", 1)[1].strip()
+                if val and val != "None":
+                    for tok in val.split():
+                        clean = re.split(r"[<>=]", tok, maxsplit=1)[0]
+                        if clean:
+                            depends.append(clean)
+            elif line.startswith("Optional Deps"):
+                in_opt = True
+                val = line.split(":", 1)[1].strip()
+                if val and val != "None":
+                    optdeps.append(val)
+            elif in_opt and line.startswith("  "):
+                val = line.strip()
+                if val:
+                    optdeps.append(val)
+            elif ":" in line and not line.startswith(" "):
+                in_opt = False
+        return depends, optdeps, mode
+    return None
+
+
+def query_system_pkg_deps(pkg: str, distro: str) -> tuple[list[str], list[str], str]:
+    """查询系统包管理器中指定软件包的直接依赖与可选依赖"""
+    if distro == "arch" and shutil.which("pacman"):
+        info = query_pacman_pkg(pkg)
+        if info:
+            return info
+        return [], [], "not-found"
+
+    if distro == "debian" and shutil.which("apt-cache"):
+        res = subprocess.run(
+            ["apt-cache", "depends", "--no-breaks", "--no-conflicts", "--no-replaces", pkg],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode == 0:
+            deps: list[str] = []
+            opts: list[str] = []
+            for line in res.stdout.splitlines():
+                s = line.strip()
+                if s.startswith(("Depends:", "PreDepends:")):
+                    deps.append(s.split(":", 1)[1].strip())
+                elif s.startswith(("Recommends:", "Suggests:")):
+                    opts.append(s)
+            return deps, opts, "apt"
+        return [], [], "not-found"
+
+    if distro == "fedora" and shutil.which("dnf"):
+        res = subprocess.run(
+            ["dnf", "repoquery", "--requires", "--resolve", "--qf", "%{name}", pkg],
+            capture_output=True,
+            text=True,
+            timeout=8,
+        )
+        if res.returncode == 0:
+            deps = sorted({l.strip() for l in res.stdout.splitlines() if l.strip()})
+            return deps, [], "dnf"
+        return [], [], "not-found"
+
+    return [], [], "unsupported"
+
+
+def print_sys_dep_tree(
+    pkg: str,
+    distro: str,
+    max_depth: int,
+    c: Palette,
+    prefix: str = "  ",
+    depth: int = 1,
+    visited: set[str] | None = None,
+    budget: list[int] | None = None,
+) -> None:
+    if visited is None:
+        visited = {pkg}
+    if budget is None:
+        budget = [80]
+
+    info = query_system_pkg_deps(pkg, distro)
+    direct, _, mode = info
+    if not direct:
+        if depth == 1:
+            if mode == "not-found":
+                print(f"{prefix}{c.dim}(系统包仓库中未查到包 '{pkg}'){c.reset}")
+            elif mode == "unsupported":
+                print(f"{prefix}{c.dim}(当前发行版 '{distro}' 暂不支持自动查询底层包依赖){c.reset}")
+            else:
+                print(f"{prefix}{c.dim}(无直接底层包依赖){c.reset}")
+        return
+
+    for idx, child in enumerate(direct):
+        is_last = idx == len(direct) - 1
+        branch = "└─ " if is_last else "├─ "
+        next_prefix = prefix + ("   " if is_last else "│  ")
+
+        if budget[0] <= 0:
+            print(f"{prefix}{c.dim}└─ ... (已达展示节点上限，可用 --max-nodes 调大){c.reset}")
+            return
+        budget[0] -= 1
+
+        if child in visited:
+            print(f"{prefix}{branch}{child} {c.dim}(已展开){c.reset}")
+            continue
+
+        print(f"{prefix}{branch}{child}")
+        if depth < max_depth and distro == "arch" and shutil.which("pacman"):
+            visited.add(child)
+            print_sys_dep_tree(child, distro, max_depth, c, next_prefix, depth + 1, visited, budget)
+
+
+# ---- 子命令实现 ----
+
+def cmd_list(args: argparse.Namespace, data: dict[str, Any], distro: str, c: Palette) -> int:
+    deps = data.get("dependencies", {})
+    common, hypr_only, niri_only = partition_deps(deps)
+
+    print(f"{c.blue}{'=' * 116}{c.reset}")
+    print(f"{c.bold}  Window Manager 依赖管理（Hyprland & Niri）{c.reset}")
+    print(f"{c.dim}  清单: {args.db} | 发行版: {distro} | 共计 {len(deps)} 项{c.reset}")
+    print(f"{c.blue}{'=' * 116}{c.reset}")
+
+    sections: list[tuple[str, str, list[str]]] = []
+    if args.wm == "all":
+        sections = [
+            ("【1/3 共同依赖（Hyprland & Niri 共用）】", "common", common),
+            ("【2/3 Hyprland 独有依赖】", "hypr", hypr_only),
+            ("【3/3 Niri 独有依赖】", "niri", niri_only),
+        ]
+    elif args.wm == "common":
+        sections = [("【共同依赖（Hyprland & Niri 共用）】", "common", common)]
+    elif args.wm == "hypr":
+        sections = [
+            ("【共同依赖（Hyprland & Niri 共用）】", "common", common),
+            ("【Hyprland 独有依赖】", "hypr", hypr_only),
+        ]
+    elif args.wm == "niri":
+        sections = [
+            ("【共同依赖（Hyprland & Niri 共用）】", "common", common),
+            ("【Niri 独有依赖】", "niri", niri_only),
+        ]
+
+    total_ok = 0
+    total_miss_req = 0
+    total_miss_opt = 0
+    missing_by_group: dict[str, list[str]] = {"common": [], "hypr": [], "niri": []}
+
+    for title, gkey, names in sections:
+        sec_ok = 0
+        sec_miss_req = 0
+        sec_miss_opt = 0
+        printed = 0
+
+        print(f"\n{c.bold}{c.cyan}{title}{c.reset} {c.dim}({len(names)} 项){c.reset}")
+        header = (
+            f"{pad_right('状态', 8)}  "
+            f"{pad_right('依赖名称', 28)}  "
+            f"{pad_right('级别', 4)}  "
+            f"{pad_right('前置', 4)}  "
+            f"{pad_right('说明', 40)}  来源"
+        )
+        print(f"{c.dim}{header}{c.reset}")
+        print(f"{c.dim}{'-' * 116}{c.reset}")
+
+        for name in names:
+            entry = deps[name]
+            level = entry.get("level", "required")
+            level_str = "必需" if level == "required" else "可选"
+            desc = entry.get("desc", "")
+            src = entry.get("source", "")
+            req_count = len(entry.get("requires", []))
+            req_badge = str(req_count) if req_count > 0 else "-"
+
+            installed = resolve_installed_path(entry) is not None
+            if installed:
+                sec_ok += 1
+                total_ok += 1
+                if args.only_missing:
+                    continue
+                st_color, st_text = c.green, "✔ 已安装"
+            else:
+                missing_by_group[gkey].append(name)
+                if level == "required":
+                    sec_miss_req += 1
+                    total_miss_req += 1
+                    st_color, st_text = c.red, "✘ 缺失"
+                else:
+                    sec_miss_opt += 1
+                    total_miss_opt += 1
+                    st_color, st_text = c.yellow, "○ 未装"
+
+            print(
+                f"{st_color}{pad_right(st_text, 8)}{c.reset}  "
+                f"{pad_right(name, 28)}  "
+                f"{pad_right(level_str, 4)}  "
+                f"{pad_right(req_badge, 4)}  "
+                f"{pad_right(desc, 40)}  "
+                f"{c.dim}{src}{c.reset}"
+            )
+            printed += 1
+
+            if args.with_prereqs:
+                prereqs = entry.get("prereqs", [])
+                docs = entry.get("docs", [])
+                for pr in prereqs:
+                    print(f"          {c.yellow}↳ 前置:{c.reset} {pr}")
+                if docs:
+                    print(f"          {c.blue}↳ 文档:{c.reset} {' | '.join(docs)}")
+
+        if printed == 0 and args.only_missing:
+            print(f"  {c.green}✔ 本组全部依赖均已安装{c.reset}")
+        print(f"{c.dim}小计: 已安装 {sec_ok} | 缺失必需 {sec_miss_req} | 未装可选 {sec_miss_opt}{c.reset}")
+
+    print(f"\n{c.blue}{'=' * 116}{c.reset}")
+    print(
+        f"{c.bold}总计:{c.reset} 已安装 {c.green}{total_ok}{c.reset} | "
+        f"缺失必需 {c.red}{total_miss_req}{c.reset} | "
+        f"未装可选 {c.yellow}{total_miss_opt}{c.reset}"
+    )
+
+    if any(missing_by_group.values()):
+        print(f"\n{c.bold}{c.magenta}缺失依赖参考安装命令（按分类）:{c.reset}")
+        for gkey, label in (("common", "共同依赖"), ("hypr", "Hyprland 独有"), ("niri", "Niri 独有")):
+            if not missing_by_group[gkey]:
+                continue
+            pkgs = [package_for_distro(n, deps[n], distro) for n in missing_by_group[gkey]]
+            print(f"  {c.bold}{label}:{c.reset}")
+            print(f"    {format_install_cmd(pkgs, distro)}")
+
+    print(f"{c.dim}提示: 查看某依赖的前置条件、文档网站与底层依赖树，请运行: ./scripts/wm-deps deps <依赖名>{c.reset}")
+    print(f"{c.blue}{'=' * 116}{c.reset}")
+    return 0
+
+
+def cmd_show(args: argparse.Namespace, data: dict[str, Any], distro: str, c: Palette) -> int:
+    deps = data.get("dependencies", {})
+    name = args.name
+    if name not in deps:
+        sys.exit(f"错误: 清单中不存在依赖 '{name}'（可运行 ./scripts/wm-deps list 查看全部）")
+
+    entry = deps[name]
+    installed_path = resolve_installed_path(entry)
+    wms = entry.get("wms", [])
+    wm_label = "共同 (Hyprland & Niri)" if set(wms) == {"hypr", "niri"} else ", ".join(
+        data.get("wms", {}).get(w, {}).get("label", w) for w in wms
+    )
+    level_label = "必需" if entry.get("level") == "required" else "可选"
+    reqs = entry.get("requires", [])
+    rev = reverse_dependents(deps, name)
+    prereqs = entry.get("prereqs", [])
+    docs = entry.get("docs", [])
+    pkgs = entry.get("packages", {})
+
+    print(f"{c.blue}{'=' * 90}{c.reset}")
+    status_badge = (
+        f"{c.green}✔ 已安装{c.reset} ({installed_path})"
+        if installed_path
+        else f"{c.red}✘ 未安装{c.reset}"
+    )
+    print(f"{c.bold}{c.cyan}  {name}{c.reset}  [{level_label}]  {status_badge}")
+    print(f"{c.blue}{'=' * 90}{c.reset}")
+    print(f"  {c.bold}说明:{c.reset}     {entry.get('desc', '-')}")
+    print(f"  {c.bold}所属 WM:{c.reset}  {wm_label}")
+    print(f"  {c.bold}来源:{c.reset}     {entry.get('source', '-')}")
+    chk = entry.get("check", {})
+    print(f"  {c.bold}检测方式:{c.reset} {chk.get('type', 'bin')} -> {chk.get('target', name)}")
+
+    pkg_pairs = [f"{d}={pkgs.get(d, '-')}" for d in VALID_DISTROS]
+    print(f"  {c.bold}发行版包:{c.reset} {', '.join(pkg_pairs)}")
+
+    print(f"\n  {c.bold}{c.cyan}依赖的依赖（清单内直接前置）:{c.reset}")
+    if reqs:
+        for r in reqs:
+            if r in deps:
+                ok = resolve_installed_path(deps[r]) is not None
+                badge = f"{c.green}✔{c.reset}" if ok else f"{c.red}✘{c.reset}"
+                print(f"    {badge} {r} — {deps[r].get('desc', '')}")
+            else:
+                print(f"    {c.dim}• {r} (未在清单中登记){c.reset}")
+    else:
+        print(f"    {c.dim}(无){c.reset}")
+
+    print(f"\n  {c.bold}{c.cyan}被哪些依赖需要（反向依赖）:{c.reset}")
+    if rev:
+        print(f"    {', '.join(rev)}")
+    else:
+        print(f"    {c.dim}(无){c.reset}")
+
+    print(f"\n  {c.bold}{c.yellow}前置条件 / 注意事项:{c.reset}")
+    if prereqs:
+        for idx, pr in enumerate(prereqs, 1):
+            print(f"    {idx}. {pr}")
+    else:
+        print(f"    {c.dim}(无特别前置条件){c.reset}")
+
+    print(f"\n  {c.bold}{c.blue}前置条件与配置查询网站:{c.reset}")
+    if docs:
+        for url in docs:
+            print(f"    • {url}")
+    else:
+        print(f"    {c.dim}(未记录文档链接，可通过 ./scripts/wm-deps edit {name} --add-doc <URL> 添加){c.reset}")
+
+    print(f"{c.blue}{'=' * 90}{c.reset}")
+    return 0
+
+
+def print_manifest_tree(
+    name: str,
+    deps: dict[str, Any],
+    max_depth: int,
+    c: Palette,
+    prefix: str = "  ",
+    depth: int = 1,
+    visited: set[str] | None = None,
+) -> None:
+    if visited is None:
+        visited = {name}
+    entry = deps.get(name)
+    if not entry:
+        return
+    reqs = entry.get("requires", [])
+    if not reqs:
+        if depth == 1:
+            print(f"{prefix}{c.dim}(清单内无前置依赖){c.reset}")
+        return
+
+    for idx, child in enumerate(reqs):
+        is_last = idx == len(reqs) - 1
+        branch = "└─ " if is_last else "├─ "
+        next_prefix = prefix + ("   " if is_last else "│  ")
+
+        if child in deps:
+            ok = resolve_installed_path(deps[child]) is not None
+            badge = f"{c.green}✔{c.reset}" if ok else f"{c.red}✘{c.reset}"
+            desc = deps[child].get("desc", "")
+            if child in visited:
+                print(f"{prefix}{branch}{badge} {child} {c.dim}(循环/已展开){c.reset}")
+                continue
+            print(f"{prefix}{branch}{badge} {child} {c.dim}— {desc}{c.reset}")
+            if depth < max_depth:
+                visited.add(child)
+                print_manifest_tree(child, deps, max_depth, c, next_prefix, depth + 1, visited)
+        else:
+            print(f"{prefix}{branch}{c.dim}? {child} (未登记){c.reset}")
+
+
+def cmd_deps(args: argparse.Namespace, data: dict[str, Any], distro: str, c: Palette) -> int:
+    deps = data.get("dependencies", {})
+    name = args.name
+    entry = deps.get(name)
+
+    pkg = package_for_distro(name, entry, distro) if entry else name
+    print(f"{c.blue}{'=' * 96}{c.reset}")
+    print(f"{c.bold}{c.cyan}  依赖关系解析: {name}{c.reset} {c.dim}(系统包: {pkg} | 发行版: {distro} | 深度: {args.depth}){c.reset}")
+    print(f"{c.blue}{'=' * 96}{c.reset}")
+
+    if entry:
+        print(f"\n{c.bold}1. 清单内前置依赖树（requires）:{c.reset}")
+        print_manifest_tree(name, deps, args.depth, c)
+
+        rev = reverse_dependents(deps, name)
+        print(f"\n{c.bold}2. 清单内反向依赖（依赖 {name} 的组件）:{c.reset}")
+        if rev:
+            print(f"  {', '.join(rev)}")
+        else:
+            print(f"  {c.dim}(无){c.reset}")
+
+        print(f"\n{c.bold}{c.yellow}3. 前置条件（Prerequisites）:{c.reset}")
+        prereqs = entry.get("prereqs", [])
+        if prereqs:
+            for idx, pr in enumerate(prereqs, 1):
+                print(f"  {idx}. {pr}")
+        else:
+            print(f"  {c.dim}(无特别前置条件){c.reset}")
+
+        print(f"\n{c.bold}{c.blue}4. 可查询前置条件与配置的官方网站:{c.reset}")
+        docs = entry.get("docs", [])
+        if docs:
+            for url in docs:
+                print(f"  • {url}")
+        else:
+            print(f"  {c.dim}(未记录){c.reset}")
+        # 同时列出所属 WM 官方文档，方便查阅合成器侧前置要求
+        wm_docs: list[str] = []
+        for w in entry.get("wms", []):
+            wm_docs.extend(data.get("wms", {}).get(w, {}).get("docs", []))
+        wm_docs = [u for u in dict.fromkeys(wm_docs) if u not in docs]
+        if wm_docs:
+            print(f"  {c.dim}所属 WM 综合文档:{c.reset}")
+            for url in wm_docs:
+                print(f"    • {url}")
+    else:
+        print(f"\n{c.yellow}提示: '{name}' 不在 wm-deps.json 清单中，仅查询系统包管理器依赖。{c.reset}")
+
+    if not args.no_system:
+        section_no = "5" if entry else "1"
+        print(f"\n{c.bold}{section_no}. 系统包管理器底层依赖（包名: {pkg}）:{c.reset}")
+        direct, optdeps, mode = query_system_pkg_deps(pkg, distro)
+        if mode in ("local", "sync"):
+            src_label = "本机已安装包 (pacman -Qi)" if mode == "local" else "仓库元数据 (pacman -Si)"
+            print(f"  {c.dim}数据来源: {src_label}{c.reset}")
+        print_sys_dep_tree(pkg, distro, args.depth, c, budget=[args.max_nodes])
+
+        if optdeps:
+            print(f"\n  {c.bold}{c.yellow}系统包可选扩展依赖（Optional Deps）:{c.reset}")
+            for od in optdeps:
+                print(f"    • {od}")
+
+    print(f"\n{c.blue}{'=' * 96}{c.reset}")
+    return 0
+
+
+def prompt_str(label: str, default: str = "") -> str:
+    hint = f" [{default}]" if default else ""
+    val = input(f"{label}{hint}: ").strip()
+    return val if val else default
+
+
+def prompt_list(label: str, default: list[str] | None = None) -> list[str]:
+    default = default or []
+    hint = f" [{', '.join(default)}]" if default else ""
+    raw = input(f"{label}（多个用逗号分隔，留空保持默认）{hint}: ").strip()
+    if not raw:
+        return list(default)
+    return [x.strip() for x in raw.split(",") if x.strip()]
+
+
+def parse_wms_csv(raw: str) -> list[str]:
+    if raw.strip().lower() in ("both", "all", "common"):
+        return ["hypr", "niri"]
+    wms = [w.strip().lower() for w in raw.split(",") if w.strip()]
+    invalid = [w for w in wms if w not in VALID_WMS]
+    if not wms or invalid:
+        sys.exit(f"错误: 无效的 WM 值 '{raw}'（仅支持 hypr、niri、both 或 hypr,niri）")
+    return sorted(set(wms), key=lambda x: VALID_WMS.index(x))
+
+
+def cmd_add(args: argparse.Namespace, data: dict[str, Any], db_path: Path, c: Palette) -> int:
+    deps = data.setdefault("dependencies", {})
+
+    interactive = (
+        args.name is None
+        or (args.wms is None and args.desc is None and not args.non_interactive)
+    )
+
+    if interactive:
+        print(f"{c.bold}{c.cyan}新增窗口管理器依赖（交互式）{c.reset}")
+        name = args.name or prompt_str("依赖名称（如 hyprpaper / swaync）")
+        if not name:
+            sys.exit("错误: 依赖名称不能为空")
+        if name in deps:
+            sys.exit(f"错误: 依赖 '{name}' 已存在，请改用 edit 命令修改")
+
+        wms = parse_wms_csv(args.wms or prompt_str("所属 WM (hypr / niri / both)", "both"))
+        level = args.level or prompt_str("依赖级别 (required / optional)", "required")
+        if level not in VALID_LEVELS:
+            sys.exit(f"错误: 级别仅支持 {VALID_LEVELS}")
+        check_type = args.check_type or prompt_str("检测方式 (bin / portal / lua54)", "bin")
+        check_target = args.check_target or prompt_str("检测目标命令/门户名", name)
+        desc = args.desc or prompt_str("简要说明", "")
+        source = args.source or prompt_str("配置来源（如 hyprland.conf）", "手动添加")
+        pkg_arch = args.pkg_arch or prompt_str("Arch 包名", name)
+        pkg_debian = args.pkg_debian or prompt_str("Debian/Ubuntu 包名", pkg_arch)
+        pkg_fedora = args.pkg_fedora or prompt_str("Fedora 包名", pkg_arch)
+        pkg_nixos = args.pkg_nixos or prompt_str("NixOS 包名", pkg_arch)
+        requires = args.req if args.req else prompt_list("清单内前置依赖")
+        prereqs = args.prereq if args.prereq else prompt_list("前置条件说明")
+        docs = args.doc if args.doc else prompt_list("文档/前置条件查询网址")
+    else:
+        name = args.name
+        if name in deps:
+            sys.exit(f"错误: 依赖 '{name}' 已存在，请改用 edit 命令修改")
+        wms = parse_wms_csv(args.wms or "both")
+        level = args.level or "required"
+        check_type = args.check_type or "bin"
+        check_target = args.check_target or name
+        desc = args.desc or f"{name} 依赖组件"
+        source = args.source or "手动添加"
+        pkg_arch = args.pkg_arch or name
+        pkg_debian = args.pkg_debian or pkg_arch
+        pkg_fedora = args.pkg_fedora or pkg_arch
+        pkg_nixos = args.pkg_nixos or pkg_arch
+        requires = list(dict.fromkeys(args.req or []))
+        prereqs = list(dict.fromkeys(args.prereq or []))
+        docs = list(dict.fromkeys(args.doc or []))
+
+    deps[name] = {
+        "wms": wms,
+        "level": level,
+        "check": {"type": check_type, "target": check_target},
+        "desc": desc,
+        "source": source,
+        "packages": {
+            "arch": pkg_arch,
+            "debian": pkg_debian,
+            "fedora": pkg_fedora,
+            "nixos": pkg_nixos,
+        },
+        "requires": requires,
+        "prereqs": prereqs,
+        "docs": docs,
+    }
+    save_db(db_path, data)
+    print(f"{c.green}✔ 已添加依赖 '{name}' -> WM={','.join(wms)} ({level}){c.reset}")
+    return 0
+
+
+def cmd_edit(args: argparse.Namespace, data: dict[str, Any], db_path: Path, c: Palette) -> int:
+    deps = data.get("dependencies", {})
+    name = args.name
+    if name not in deps:
+        sys.exit(f"错误: 清单中不存在依赖 '{name}'")
+
+    entry = deps[name]
+    has_flag = any([
+        args.wms, args.add_wm, args.rm_wm, args.level, args.desc, args.source,
+        args.check_type, args.check_target,
+        args.pkg_arch, args.pkg_debian, args.pkg_fedora, args.pkg_nixos,
+        args.add_req, args.rm_req, args.add_prereq, args.rm_prereq,
+        args.add_doc, args.rm_doc,
+    ])
+
+    if not has_flag:
+        print(f"{c.bold}{c.cyan}修改依赖 '{name}'（留空保持原值）{c.reset}")
+        cur_wms = "both" if set(entry.get("wms", [])) == {"hypr", "niri"} else ",".join(entry.get("wms", []))
+        entry["wms"] = parse_wms_csv(prompt_str("所属 WM (hypr / niri / both)", cur_wms))
+        lvl = prompt_str("依赖级别 (required / optional)", entry.get("level", "required"))
+        if lvl not in VALID_LEVELS:
+            sys.exit(f"错误: 无效级别 '{lvl}'")
+        entry["level"] = lvl
+        entry["desc"] = prompt_str("说明", entry.get("desc", ""))
+        entry["source"] = prompt_str("来源", entry.get("source", ""))
+        pkgs = entry.setdefault("packages", {})
+        for d in VALID_DISTROS:
+            pkgs[d] = prompt_str(f"{d} 包名", pkgs.get(d, name))
+        entry["requires"] = prompt_list("清单内前置依赖", entry.get("requires", []))
+        entry["prereqs"] = prompt_list("前置条件", entry.get("prereqs", []))
+        entry["docs"] = prompt_list("文档网址", entry.get("docs", []))
+    else:
+        if args.wms:
+            entry["wms"] = parse_wms_csv(args.wms)
+        if args.add_wm:
+            wms = set(entry.get("wms", []))
+            wms.update(parse_wms_csv(args.add_wm))
+            entry["wms"] = sorted(wms, key=lambda x: VALID_WMS.index(x))
+        if args.rm_wm:
+            wms = [w for w in entry.get("wms", []) if w not in parse_wms_csv(args.rm_wm)]
+            if not wms:
+                sys.exit("错误: 不能清空所有 WM；如需彻底删除该依赖请使用 remove 命令")
+            entry["wms"] = wms
+        if args.level:
+            entry["level"] = args.level
+        if args.desc is not None:
+            entry["desc"] = args.desc
+        if args.source is not None:
+            entry["source"] = args.source
+        if args.check_type:
+            entry.setdefault("check", {})["type"] = args.check_type
+        if args.check_target:
+            entry.setdefault("check", {})["target"] = args.check_target
+
+        pkgs = entry.setdefault("packages", {})
+        if args.pkg_arch:
+            pkgs["arch"] = args.pkg_arch
+        if args.pkg_debian:
+            pkgs["debian"] = args.pkg_debian
+        if args.pkg_fedora:
+            pkgs["fedora"] = args.pkg_fedora
+        if args.pkg_nixos:
+            pkgs["nixos"] = args.pkg_nixos
+
+        def apply_list_ops(field: str, adds: list[str] | None, rms: list[str] | None) -> None:
+            cur = list(entry.get(field, []))
+            for item in adds or []:
+                if item not in cur:
+                    cur.append(item)
+            for item in rms or []:
+                cur = [x for x in cur if x != item]
+            entry[field] = cur
+
+        apply_list_ops("requires", args.add_req, args.rm_req)
+        apply_list_ops("prereqs", args.add_prereq, args.rm_prereq)
+        apply_list_ops("docs", args.add_doc, args.rm_doc)
+
+    save_db(db_path, data)
+    print(f"{c.green}✔ 已更新依赖 '{name}'{c.reset}")
+    return 0
+
+
+def cmd_remove(args: argparse.Namespace, data: dict[str, Any], db_path: Path, c: Palette) -> int:
+    deps = data.get("dependencies", {})
+    name = args.name
+    if name not in deps:
+        sys.exit(f"错误: 清单中不存在依赖 '{name}'")
+
+    if args.from_wm:
+        wm = args.from_wm
+        cur_wms = list(deps[name].get("wms", []))
+        if wm not in cur_wms:
+            sys.exit(f"提示: 依赖 '{name}' 当前并未关联到 {wm}")
+        cur_wms.remove(wm)
+        if cur_wms:
+            deps[name]["wms"] = cur_wms
+            save_db(db_path, data)
+            print(f"{c.green}✔ 已将 '{name}' 从 {wm} 移除（当前保留所属 WM: {','.join(cur_wms)}）{c.reset}")
+            return 0
+        # 若移除后不再属于任何 WM，继续执行彻底删除
+
+    del deps[name]
+    cleaned: list[str] = []
+    for other, entry in deps.items():
+        reqs = entry.get("requires", [])
+        if name in reqs:
+            entry["requires"] = [r for r in reqs if r != name]
+            cleaned.append(other)
+
+    save_db(db_path, data)
+    print(f"{c.green}✔ 已从清单中删除依赖 '{name}'{c.reset}")
+    if cleaned:
+        print(f"{c.yellow}  已同步清理以下依赖的 requires 引用: {', '.join(cleaned)}{c.reset}")
+    return 0
+
+
+# ---- 配置文件扫描 ----
+
+def scan_hypr_commands() -> dict[str, str]:
+    conf = REPO_ROOT / "windows-manager/hypr/hyprland.conf"
+    found: dict[str, str] = {}
+    if not conf.is_file():
+        return found
+
+    lines = conf.read_text(encoding="utf-8", errors="ignore").splitlines()
+    variables: dict[str, str] = {}
+    for raw in lines:
+        line = raw.split("#", 1)[0]
+        m = re.match(r"^\s*(\$[A-Za-z0-9_]+)\s*=\s*(.+?)\s*$", line)
+        if m:
+            variables[m.group(1)] = m.group(2)
+
+    for raw in lines:
+        line = raw.split("#", 1)[0]
+        cmd = ""
+        m1 = re.match(r"^\s*exec(?:-once)?\s*=\s*(.+)$", line)
+        m2 = re.match(r"^\s*bind[a-z]*\s*=[^,]+,[^,]+,\s*exec\s*,\s*(.+)$", line)
+        if m1:
+            cmd = m1.group(1)
+        elif m2:
+            cmd = m2.group(1)
+        if not cmd:
+            continue
+
+        for k, v in variables.items():
+            cmd = cmd.replace(k, v)
+
+        for seg in re.split(r"\|\||&&|;", cmd):
+            seg = seg.strip()
+            mc = re.match(r"^command\s+-v\s+([A-Za-z0-9._-]+)", seg)
+            if mc:
+                tok = mc.group(1)
+                if tok not in IGNORED_SCAN_TOKENS:
+                    found.setdefault(tok, "hyprland.conf (扫描)")
+                continue
+            tok = seg.split()[0].rsplit("/", 1)[-1] if seg.split() else ""
+            if re.match(r"^[A-Za-z0-9._-]+$", tok) and tok not in IGNORED_SCAN_TOKENS:
+                found.setdefault(tok, "hyprland.conf (扫描)")
+    return found
+
+
+def scan_niri_commands() -> dict[str, str]:
+    found: dict[str, str] = {}
+    files = [REPO_ROOT / "windows-manager/niri/niri/config.kdl"]
+    dms_dir = REPO_ROOT / "windows-manager/niri/niri/dms"
+    if dms_dir.is_dir():
+        files.extend(sorted(dms_dir.glob("*.kdl")))
+
+    for path in files:
+        if not path.is_file():
+            continue
+        for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = raw.split("//", 1)[0]
+            if re.match(r"^\s*/-", line):
+                continue
+            for m in re.finditer(r'(?:spawn-at-startup|spawn)\s+"([^"]+)"', line):
+                tok = m.group(1).rsplit("/", 1)[-1]
+                if re.match(r"^[A-Za-z0-9._-]+$", tok) and tok not in IGNORED_SCAN_TOKENS:
+                    found.setdefault(tok, f"{path.name} (扫描)")
+            for m in re.finditer(r'(?:spawn-sh-at-startup|spawn-sh)\s+"([^"]+)"', line):
+                for seg in re.split(r"\|\||&&|;", m.group(1)):
+                    seg = re.sub(r"^\s*(?:exec\s+)?", "", seg).strip()
+                    tok = seg.split()[0].rsplit("/", 1)[-1] if seg.split() else ""
+                    if re.match(r"^[A-Za-z0-9._-]+$", tok) and tok not in IGNORED_SCAN_TOKENS:
+                        found.setdefault(tok, f"{path.name} (扫描)")
+    return found
+
+
+def cmd_scan(args: argparse.Namespace, data: dict[str, Any], db_path: Path, c: Palette) -> int:
+    deps = data.setdefault("dependencies", {})
+    scanned = {"hypr": scan_hypr_commands(), "niri": scan_niri_commands()}
+
+    new_items: list[tuple[str, str, str]] = []
+    new_wm_links: list[tuple[str, str, str]] = []
+
+    for wm in VALID_WMS:
+        for cmd, src in sorted(scanned[wm].items()):
+            if cmd not in deps:
+                new_items.append((cmd, wm, src))
+            elif wm not in deps[cmd].get("wms", []):
+                new_wm_links.append((cmd, wm, src))
+
+    if not new_items and not new_wm_links:
+        print(f"{c.green}✔ 配置文件中的所有外部命令均已完整登记在 {db_path.name} 中。{c.reset}")
+        return 0
+
+    if new_items:
+        print(f"{c.yellow}发现未登记的新命令:{c.reset}")
+        for cmd, wm, src in new_items:
+            print(f"  + {cmd:<24} (WM={wm}, 来源={src})")
+
+    if new_wm_links:
+        print(f"{c.yellow}发现已有依赖新增关联到另一 WM:{c.reset}")
+        for cmd, wm, src in new_wm_links:
+            print(f"  ~ {cmd:<24} (+WM={wm}, 来源={src})")
+
+    if args.sync:
+        merged_new: dict[str, tuple[set[str], list[str]]] = {}
+        for cmd, wm, src in new_items:
+            wms_set, srcs = merged_new.setdefault(cmd, (set(), []))
+            wms_set.add(wm)
+            srcs.append(src)
+        for cmd, (wms_set, srcs) in merged_new.items():
+            deps[cmd] = {
+                "wms": sorted(wms_set, key=lambda x: VALID_WMS.index(x)),
+                "level": "required",
+                "check": {"type": "bin", "target": cmd},
+                "desc": f"自动扫描发现的命令 ({cmd})",
+                "source": ", ".join(dict.fromkeys(srcs)),
+                "packages": {d: cmd for d in VALID_DISTROS},
+                "requires": [],
+                "prereqs": [],
+                "docs": [],
+            }
+        for cmd, wm, _ in new_wm_links:
+            wms = set(deps[cmd].get("wms", []))
+            wms.add(wm)
+            deps[cmd]["wms"] = sorted(wms, key=lambda x: VALID_WMS.index(x))
+        save_db(db_path, data)
+        print(f"\n{c.green}✔ 已自动同步写入 {db_path}{c.reset}")
+    else:
+        print(f"\n{c.dim}运行 ./scripts/wm-deps scan --sync 可一键导入清单。{c.reset}")
+    return 0
+
+
+def cmd_install_cmd(args: argparse.Namespace, data: dict[str, Any], distro: str, c: Palette) -> int:
+    deps = data.get("dependencies", {})
+    target_distro = args.distro or distro
+    common, hypr_only, niri_only = partition_deps(deps)
+
+    groups: list[tuple[str, list[str]]] = []
+    if args.wm == "all":
+        groups = [("共同依赖", common), ("Hyprland 独有", hypr_only), ("Niri 独有", niri_only)]
+    elif args.wm == "common":
+        groups = [("共同依赖", common)]
+    elif args.wm == "hypr":
+        groups = [("共同依赖", common), ("Hyprland 独有", hypr_only)]
+    elif args.wm == "niri":
+        groups = [("共同依赖", common), ("Niri 独有", niri_only)]
+
+    mode_label = "全部依赖" if args.all else "仅缺失依赖"
+    print(f"{c.bold}目标发行版: {target_distro} ({mode_label}){c.reset}")
+    any_output = False
+    for label, names in groups:
+        chosen = []
+        for n in names:
+            entry = deps[n]
+            if not args.all and resolve_installed_path(entry) is not None:
+                continue
+            if args.required_only and entry.get("level") != "required":
+                continue
+            chosen.append(package_for_distro(n, entry, target_distro))
+        cmd = format_install_cmd(chosen, target_distro)
+        if cmd:
+            any_output = True
+            print(f"\n{c.cyan}# {label}{c.reset}")
+            print(cmd)
+
+    if not any_output:
+        print(f"{c.green}✔ 所选范围内没有缺失依赖。{c.reset}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    global_opts = argparse.ArgumentParser(add_help=False)
+    global_opts.add_argument("--db", type=Path, default=argparse.SUPPRESS, help=f"依赖清单路径（默认: {DEFAULT_DB}）")
+    global_opts.add_argument("--no-color", action="store_true", default=argparse.SUPPRESS, help="禁用彩色输出")
+
+    parser = argparse.ArgumentParser(
+        prog="wm-deps",
+        parents=[global_opts],
+        description="Hyprland & Niri 窗口管理器依赖管理工具（支持增删改查、依赖树解析与前置条件文档查询）",
+    )
+
+    sub = parser.add_subparsers(dest="command")
+
+    # list
+    p_list = sub.add_parser("list", aliases=["ls"], parents=[global_opts], help="按共同 / Hyprland / Niri 分组列出依赖并检测状态")
+    p_list.add_argument("--wm", choices=("all", "common", "hypr", "niri"), default="all", help="筛选显示的分组")
+    p_list.add_argument("--only-missing", action="store_true", help="仅显示未安装项")
+    p_list.add_argument("--with-prereqs", action="store_true", help="一并展开前置条件与文档网站")
+
+    # show
+    p_show = sub.add_parser("show", aliases=["info"], parents=[global_opts], help="查看单个依赖详情（前置条件、查询网站、发行版包名）")
+    p_show.add_argument("name", help="依赖名称")
+
+    # deps
+    p_deps = sub.add_parser("deps", aliases=["tree"], parents=[global_opts], help="查看依赖的依赖（清单依赖树 + 系统底层依赖 + 前置条件与网站）")
+    p_deps.add_argument("name", help="依赖名称或系统包名")
+    p_deps.add_argument("--depth", type=int, default=2, help="递归展开深度（默认: 2）")
+    p_deps.add_argument("--max-nodes", type=int, default=60, help="系统依赖树最多展示节点数（默认: 60）")
+    p_deps.add_argument("--no-system", action="store_true", help="仅查看清单依赖与前置条件，不查系统包管理器")
+
+    # add
+    p_add = sub.add_parser("add", parents=[global_opts], help="添加新依赖（支持参数或交互式）")
+    p_add.add_argument("name", nargs="?", help="依赖名称")
+    p_add.add_argument("--wms", help="所属 WM：hypr | niri | both | hypr,niri")
+    p_add.add_argument("--level", choices=VALID_LEVELS, help="依赖级别")
+    p_add.add_argument("--desc", help="说明")
+    p_add.add_argument("--source", help="配置来源")
+    p_add.add_argument("--check-type", choices=VALID_CHECK_TYPES, help="检测类型")
+    p_add.add_argument("--check-target", help="检测目标名")
+    p_add.add_argument("--pkg-arch", help="Arch 包名")
+    p_add.add_argument("--pkg-debian", help="Debian/Ubuntu 包名")
+    p_add.add_argument("--pkg-fedora", help="Fedora 包名")
+    p_add.add_argument("--pkg-nixos", help="NixOS 包名")
+    p_add.add_argument("--req", action="append", help="添加前置依赖（可重复指定）")
+    p_add.add_argument("--prereq", action="append", help="添加前置条件说明（可重复指定）")
+    p_add.add_argument("--doc", action="append", help="添加文档/查询网站 URL（可重复指定）")
+    p_add.add_argument("--non-interactive", action="store_true", help="非交互模式（未传字段使用默认值）")
+
+    # edit
+    p_edit = sub.add_parser("edit", aliases=["update"], parents=[global_opts], help="修改已有依赖（无参数时进入交互模式）")
+    p_edit.add_argument("name", help="依赖名称")
+    p_edit.add_argument("--wms", help="覆盖所属 WM（hypr | niri | both）")
+    p_edit.add_argument("--add-wm", help="追加所属 WM（hypr | niri）")
+    p_edit.add_argument("--rm-wm", help="移除所属 WM（hypr | niri）")
+    p_edit.add_argument("--level", choices=VALID_LEVELS, help="修改依赖级别")
+    p_edit.add_argument("--desc", help="修改说明")
+    p_edit.add_argument("--source", help="修改来源")
+    p_edit.add_argument("--check-type", choices=VALID_CHECK_TYPES, help="修改检测类型")
+    p_edit.add_argument("--check-target", help="修改检测目标")
+    p_edit.add_argument("--pkg-arch", help="修改 Arch 包名")
+    p_edit.add_argument("--pkg-debian", help="修改 Debian/Ubuntu 包名")
+    p_edit.add_argument("--pkg-fedora", help="修改 Fedora 包名")
+    p_edit.add_argument("--pkg-nixos", help="修改 NixOS 包名")
+    p_edit.add_argument("--add-req", action="append", help="追加前置依赖（可重复）")
+    p_edit.add_argument("--rm-req", action="append", help="移除前置依赖（可重复）")
+    p_edit.add_argument("--add-prereq", action="append", help="追加前置条件（可重复）")
+    p_edit.add_argument("--rm-prereq", action="append", help="移除前置条件（可重复）")
+    p_edit.add_argument("--add-doc", action="append", help="追加查询网站 URL（可重复）")
+    p_edit.add_argument("--rm-doc", action="append", help="移除查询网站 URL（可重复）")
+
+    # remove
+    p_rm = sub.add_parser("remove", aliases=["rm", "del"], parents=[global_opts], help="移除或删除依赖")
+    p_rm.add_argument("name", help="依赖名称")
+    p_rm.add_argument("--from", dest="from_wm", choices=VALID_WMS, help="仅从指定 WM 解绑（若无剩余 WM 则删除）")
+
+    # scan
+    p_scan = sub.add_parser("scan", parents=[global_opts], help="扫描 Hyprland/Niri 配置文件发现未登记命令")
+    p_scan.add_argument("--sync", action="store_true", help="自动同步写入清单")
+
+    # install-cmd
+    p_inst = sub.add_parser("install-cmd", parents=[global_opts], help="生成各发行版分组安装命令")
+    p_inst.add_argument("--wm", choices=("all", "common", "hypr", "niri"), default="all", help="筛选分组")
+    p_inst.add_argument("--all", action="store_true", help="导出全部依赖（默认仅缺失项）")
+    p_inst.add_argument("--required-only", action="store_true", help="仅包含必需依赖")
+    p_inst.add_argument("--distro", choices=VALID_DISTROS, help="覆盖自动识别的发行版")
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    # 无子命令时默认执行 list
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    known_cmds = {"list", "ls", "show", "info", "deps", "tree", "add", "edit", "update", "remove", "rm", "del", "scan", "install-cmd"}
+    if not raw_argv or (raw_argv[0] not in ("-h", "--help") and not any(tok in known_cmds for tok in raw_argv)):
+        raw_argv = ["list"] + raw_argv
+
+    args = parser.parse_args(raw_argv)
+    if not hasattr(args, "db"):
+        args.db = DEFAULT_DB
+    if not hasattr(args, "no_color"):
+        args.no_color = False
+    use_color = sys.stdout.isatty() and not args.no_color
+    c = Palette(use_color)
+    distro = detect_distro()
+    data = load_db(args.db)
+
+    cmd = args.command
+    if cmd in ("list", "ls", None):
+        return cmd_list(args, data, distro, c)
+    if cmd in ("show", "info"):
+        return cmd_show(args, data, distro, c)
+    if cmd in ("deps", "tree"):
+        return cmd_deps(args, data, distro, c)
+    if cmd == "add":
+        return cmd_add(args, data, args.db, c)
+    if cmd in ("edit", "update"):
+        return cmd_edit(args, data, args.db, c)
+    if cmd in ("remove", "rm", "del"):
+        return cmd_remove(args, data, args.db, c)
+    if cmd == "scan":
+        return cmd_scan(args, data, args.db, c)
+    if cmd == "install-cmd":
+        return cmd_install_cmd(args, data, distro, c)
+
+    parser.print_help()
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,777 @@
+{
+  "version": 1,
+  "wms": {
+    "hypr": {
+      "label": "Hyprland",
+      "config_files": [
+        "windows-manager/hypr/hyprland.conf"
+      ],
+      "docs": [
+        "https://wiki.hypr.land/",
+        "https://wiki.archlinux.org/title/Hyprland"
+      ]
+    },
+    "niri": {
+      "label": "Niri",
+      "config_files": [
+        "windows-manager/niri/niri/config.kdl",
+        "windows-manager/niri/niri/dms/binds.kdl",
+        "windows-manager/niri/niri/default.nix"
+      ],
+      "docs": [
+        "https://yalter.github.io/niri/",
+        "https://github.com/YaLTeR/niri/wiki",
+        "https://wiki.archlinux.org/title/Niri"
+      ]
+    }
+  },
+  "dependencies": {
+    "Hyprland": {
+      "wms": ["hypr"],
+      "level": "required",
+      "check": { "type": "bin", "target": "Hyprland" },
+      "desc": "Hyprland 动态平铺 Wayland 合成器",
+      "source": "Hyprland 核心",
+      "packages": {
+        "arch": "hyprland",
+        "debian": "hyprland",
+        "fedora": "hyprland",
+        "nixos": "hyprland"
+      },
+      "requires": ["xdg-desktop-portal-hyprland", "xdg-desktop-portal", "pipewire"],
+      "prereqs": [
+        "显卡需支持 DRM/KMS 与 OpenGL ES 3.2（NVIDIA 需配置 nvidia_drm.modeset=1）",
+        "需启用 polkit 认证代理与 systemd/dbus 用户会话环境"
+      ],
+      "docs": [
+        "https://wiki.hypr.land/Getting-Started/Installation/",
+        "https://wiki.hypr.land/Getting-Started/Master-Tutorial/",
+        "https://wiki.archlinux.org/title/Hyprland"
+      ]
+    },
+    "hyprctl": {
+      "wms": ["hypr"],
+      "level": "required",
+      "check": { "type": "bin", "target": "hyprctl" },
+      "desc": "Hyprland IPC 控制与调试命令行工具",
+      "source": "Hyprland 核心",
+      "packages": {
+        "arch": "hyprland",
+        "debian": "hyprland",
+        "fedora": "hyprland",
+        "nixos": "hyprland"
+      },
+      "requires": ["Hyprland"],
+      "prereqs": [
+        "需在 Hyprland 会话中运行（环境变量 HYPRLAND_INSTANCE_SIGNATURE 有效）"
+      ],
+      "docs": [
+        "https://wiki.hypr.land/Configuring/Using-hyprctl/"
+      ]
+    },
+    "xdg-desktop-portal-hyprland": {
+      "wms": ["hypr"],
+      "level": "required",
+      "check": { "type": "portal", "target": "xdg-desktop-portal-hyprland" },
+      "desc": "Hyprland 桌面门户（录屏/屏幕共享/截图）",
+      "source": "Hyprland 桌面门户",
+      "packages": {
+        "arch": "xdg-desktop-portal-hyprland",
+        "debian": "xdg-desktop-portal-hyprland",
+        "fedora": "xdg-desktop-portal-hyprland",
+        "nixos": "xdg-desktop-portal-hyprland"
+      },
+      "requires": ["Hyprland", "xdg-desktop-portal", "pipewire", "wpctl"],
+      "prereqs": [
+        "需运行 PipeWire 与 WirePlumber（录屏/屏幕共享依赖）",
+        "建议同时安装 xdg-desktop-portal-gtk 作为文件选择器回退",
+        "Hyprland 启动时需向 dbus/systemd 导入 WAYLAND_DISPLAY 与 XDG_CURRENT_DESKTOP"
+      ],
+      "docs": [
+        "https://wiki.hypr.land/Hypr-Ecosystem/xdg-desktop-portal-hyprland/",
+        "https://wiki.archlinux.org/title/XDG_Desktop_Portal"
+      ]
+    },
+    "hyprlauncher": {
+      "wms": ["hypr"],
+      "level": "required",
+      "check": { "type": "bin", "target": "hyprlauncher" },
+      "desc": "Hyprland 官方应用启动器（$menu）",
+      "source": "hyprland.conf ($menu)",
+      "packages": {
+        "arch": "hyprlauncher",
+        "debian": "hyprlauncher",
+        "fedora": "hyprlauncher",
+        "nixos": "hyprlauncher"
+      },
+      "requires": ["Hyprland"],
+      "prereqs": [
+        "若改用 rofi 或 fuzzel，可修改 hyprland.conf 中的 $menu 变量"
+      ],
+      "docs": [
+        "https://wiki.hypr.land/Hypr-Ecosystem/hyprlauncher/",
+        "https://github.com/hyprwm/hyprlauncher"
+      ]
+    },
+    "hyprshutdown": {
+      "wms": ["hypr"],
+      "level": "optional",
+      "check": { "type": "bin", "target": "hyprshutdown" },
+      "desc": "Hyprland 退出/关机界面（缺失时自动回退 hyprctl）",
+      "source": "hyprland.conf (退出快捷键)",
+      "packages": {
+        "arch": "hyprshutdown",
+        "debian": "hyprshutdown",
+        "fedora": "hyprshutdown",
+        "nixos": "hyprshutdown"
+      },
+      "requires": ["Hyprland"],
+      "prereqs": [
+        "可选组件；未安装时 Super+M 自动回退为 hyprctl dispatch exit"
+      ],
+      "docs": [
+        "https://github.com/hyprwm/hyprshutdown"
+      ]
+    },
+    "dolphin": {
+      "wms": ["hypr", "niri"],
+      "level": "optional",
+      "check": { "type": "bin", "target": "dolphin" },
+      "desc": "KDE 文件管理器（通用桌面组件，hyprland.conf $fileManager）",
+      "source": "hyprland.conf ($fileManager) / 通用桌面组件",
+      "packages": {
+        "arch": "dolphin",
+        "debian": "dolphin",
+        "fedora": "dolphin",
+        "nixos": "kdePackages.dolphin"
+      },
+      "requires": ["xdg-open"],
+      "prereqs": [
+        "在非 KDE 环境下若缺少「打开方式」列表，建议安装 archlinux-xdg-menu 并运行 kbuildsycoca6",
+        "若需要回收站/远程挂载/缩略图支持，需安装 kio-extras"
+      ],
+      "docs": [
+        "https://wiki.archlinux.org/title/Dolphin",
+        "https://apps.kde.org/dolphin/"
+      ]
+    },
+    "fcitx5": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "fcitx5" },
+      "desc": "Fcitx5 输入法框架（Wayland 通用基础组件）",
+      "source": "hyprland.conf (exec-once) / Wayland 通用组件",
+      "packages": {
+        "arch": "fcitx5",
+        "debian": "fcitx5",
+        "fedora": "fcitx5",
+        "nixos": "fcitx5"
+      },
+      "requires": [],
+      "prereqs": [
+        "需安装具体输入法引擎（如 fcitx5-chinese-addons / fcitx5-rime）及 Qt 模块（fcitx5-qt）",
+        "Wayland 下配置 XMODIFIERS=@im=fcitx 与 QT_IM_MODULE=fcitx，不建议设置 GTK_IM_MODULE",
+        "Chromium/Electron 应用启用原生 Wayland 输入需加 --enable-wayland-ime 参数"
+      ],
+      "docs": [
+        "https://fcitx-im.org/wiki/Using_Fcitx_5_on_Wayland",
+        "https://wiki.archlinux.org/title/Fcitx5"
+      ]
+    },
+    "quickshell": {
+      "wms": ["hypr", "niri"],
+      "level": "optional",
+      "check": { "type": "bin", "target": "quickshell" },
+      "desc": "Quickshell Qt6/QML 琉璃状态栏（desktop-utils/quickshell）",
+      "source": "desktop-utils/quickshell",
+      "packages": {
+        "arch": "quickshell",
+        "debian": "quickshell",
+        "fedora": "quickshell",
+        "nixos": "quickshell"
+      },
+      "requires": ["pipewire", "brightnessctl", "nm-connection-editor"],
+      "prereqs": [
+        "可复用 Wayland 状态栏组件（支持 wlr-layer-shell 合成器；当前工作区模块接入了 Hyprland IPC）",
+        "需安装 JetBrainsMono Nerd Font 字体以正常显示图标",
+        "需 Qt6 与当前 quickshell 构建版本 ABI 一致（Arch 升级 Qt6 后需重建 AUR/包）",
+        "电池/网络/媒体/音频模块分别依赖 UPower、NetworkManager、MPRIS、PipeWire 服务"
+      ],
+      "docs": [
+        "https://quickshell.org/docs/",
+        "https://quickshell.org/docs/types/",
+        "https://github.com/quickshell-mirror/quickshell"
+      ]
+    },
+    "niri": {
+      "wms": ["niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "niri" },
+      "desc": "Niri 滚动平铺 Wayland 合成器",
+      "source": "Niri 核心",
+      "packages": {
+        "arch": "niri",
+        "debian": "niri",
+        "fedora": "niri",
+        "nixos": "niri"
+      },
+      "requires": ["niri-session", "xdg-desktop-portal-gnome", "xdg-desktop-portal", "pipewire"],
+      "prereqs": [
+        "需 DRM/KMS 显卡驱动；X11 应用支持需安装 xwayland-satellite",
+        "首次部署需将 windows-manager/niri/niri/ 链接至 ~/.config/niri/"
+      ],
+      "docs": [
+        "https://yalter.github.io/niri/",
+        "https://github.com/YaLTeR/niri/wiki/Getting-Started",
+        "https://wiki.archlinux.org/title/Niri"
+      ]
+    },
+    "niri-session": {
+      "wms": ["niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "niri-session" },
+      "desc": "Niri systemd 用户会话启动脚本",
+      "source": "Niri 核心",
+      "packages": {
+        "arch": "niri",
+        "debian": "niri",
+        "fedora": "niri",
+        "nixos": "niri"
+      },
+      "requires": ["niri"],
+      "prereqs": [
+        "依赖 systemd --user 会话及 niri.service 单元以自动拉起 graphical-session.target"
+      ],
+      "docs": [
+        "https://github.com/YaLTeR/niri/wiki/Example-systemd-Setup"
+      ]
+    },
+    "xdg-desktop-portal-gnome": {
+      "wms": ["niri"],
+      "level": "required",
+      "check": { "type": "portal", "target": "xdg-desktop-portal-gnome" },
+      "desc": "GNOME 桌面门户（Niri 官方推荐录屏/共享后端）",
+      "source": "niri/default.nix",
+      "packages": {
+        "arch": "xdg-desktop-portal-gnome",
+        "debian": "xdg-desktop-portal-gnome",
+        "fedora": "xdg-desktop-portal-gnome",
+        "nixos": "xdg-desktop-portal-gnome"
+      },
+      "requires": ["niri", "xdg-desktop-portal", "pipewire"],
+      "prereqs": [
+        "Niri 屏幕共享/录屏必须启用 PipeWire 与 xdg-desktop-portal-gnome",
+        "建议同时安装 xdg-desktop-portal-gtk 处理文件选择器"
+      ],
+      "docs": [
+        "https://github.com/YaLTeR/niri/wiki/Important-Software#portals",
+        "https://wiki.archlinux.org/title/XDG_Desktop_Portal"
+      ]
+    },
+    "waybar": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "waybar" },
+      "desc": "Waybar 状态栏（desktop-utils/waybar，Wayland 通用）",
+      "source": "desktop-utils/waybar / niri/config.kdl",
+      "packages": {
+        "arch": "waybar",
+        "debian": "waybar",
+        "fedora": "waybar",
+        "nixos": "waybar"
+      },
+      "requires": ["rofi", "fuzzel", "lua5.4", "playerctl", "brightnessctl", "wpctl"],
+      "prereqs": [
+        "需安装 JetBrainsMono Nerd Font 字体显示状态栏图标",
+        "编译内置 C11 面板工具（日历/托盘/工作区/自动隐藏）需 gtk3、gtk-layer-shell、glib2、gcc、pkgconf"
+      ],
+      "docs": [
+        "https://github.com/Alexays/Waybar/wiki",
+        "https://wiki.archlinux.org/title/Waybar"
+      ]
+    },
+    "lua5.4": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "lua54", "target": "lua5.4" },
+      "desc": "Rofi 分类应用启动器脚本引擎（rofi-apps-cat.lua）",
+      "source": "desktop-utils/waybar/rofi (分类菜单)",
+      "packages": {
+        "arch": "lua54",
+        "debian": "lua5.4",
+        "fedora": "lua",
+        "nixos": "lua5_4"
+      },
+      "requires": [],
+      "prereqs": [
+        "需 Lua 5.4 版本；可选安装 lua54-filesystem (luafilesystem) 加速 .desktop 扫描"
+      ],
+      "docs": [
+        "https://www.lua.org/manual/5.4/",
+        "https://wiki.archlinux.org/title/Lua"
+      ]
+    },
+    "orca": {
+      "wms": ["niri"],
+      "level": "optional",
+      "check": { "type": "bin", "target": "orca" },
+      "desc": "屏幕朗读器（niri 默认 Super+Alt+S 快捷键）",
+      "source": "niri/config.kdl (Super+Alt+S)",
+      "packages": {
+        "arch": "orca",
+        "debian": "orca",
+        "fedora": "orca",
+        "nixos": "orca"
+      },
+      "requires": [],
+      "prereqs": [
+        "可选无障碍组件；需要 speech-dispatcher 语音后端"
+      ],
+      "docs": [
+        "https://wiki.archlinux.org/title/Orca"
+      ]
+    },
+    "xdg-desktop-portal": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "portal", "target": "xdg-desktop-portal" },
+      "desc": "XDG 桌面门户核心调度服务",
+      "source": "Wayland 通用门户",
+      "packages": {
+        "arch": "xdg-desktop-portal",
+        "debian": "xdg-desktop-portal",
+        "fedora": "xdg-desktop-portal",
+        "nixos": "xdg-desktop-portal"
+      },
+      "requires": [],
+      "prereqs": [
+        "需配合对应合成器的 portal 后端使用（Hyprland 用 portal-hyprland，Niri 用 portal-gnome）",
+        "可在 ~/.config/xdg-desktop-portal/portals.conf 中自定义各接口默认后端"
+      ],
+      "docs": [
+        "https://flatpak.github.io/xdg-desktop-portal/",
+        "https://wiki.archlinux.org/title/XDG_Desktop_Portal"
+      ]
+    },
+    "xdg-desktop-portal-gtk": {
+      "wms": ["hypr", "niri"],
+      "level": "optional",
+      "check": { "type": "portal", "target": "xdg-desktop-portal-gtk" },
+      "desc": "GTK 桌面门户（通用文件选择器/深浅色接口）",
+      "source": "Wayland 通用门户",
+      "packages": {
+        "arch": "xdg-desktop-portal-gtk",
+        "debian": "xdg-desktop-portal-gtk",
+        "fedora": "xdg-desktop-portal-gtk",
+        "nixos": "xdg-desktop-portal-gtk"
+      },
+      "requires": ["xdg-desktop-portal"],
+      "prereqs": [
+        "推荐安装，避免浏览器或 Flatpak 应用文件选择对话框打不开"
+      ],
+      "docs": [
+        "https://wiki.archlinux.org/title/XDG_Desktop_Portal"
+      ]
+    },
+    "kitty": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "kitty" },
+      "desc": "GPU 加速终端模拟器",
+      "source": "hyprland.conf / niri/config.kdl",
+      "packages": {
+        "arch": "kitty",
+        "debian": "kitty",
+        "fedora": "kitty",
+        "nixos": "kitty"
+      },
+      "requires": [],
+      "prereqs": [
+        "需支持 OpenGL 3.3 的显卡驱动；中文输入依赖 fcitx5 及 GLFW_IM_MODULE=ibus"
+      ],
+      "docs": [
+        "https://sw.kovidgoyal.net/kitty/conf/",
+        "https://wiki.archlinux.org/title/Kitty"
+      ]
+    },
+    "pipewire": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "pipewire" },
+      "desc": "PipeWire 音频与屏幕流媒体服务",
+      "source": "hyprland.conf / niri/config.kdl",
+      "packages": {
+        "arch": "pipewire",
+        "debian": "pipewire",
+        "fedora": "pipewire",
+        "nixos": "pipewire"
+      },
+      "requires": ["wpctl"],
+      "prereqs": [
+        "需启用 systemd 用户服务：systemctl --user enable --now pipewire pipewire-pulse wireplumber",
+        "PulseAudio 兼容应用需安装 pipewire-pulse"
+      ],
+      "docs": [
+        "https://wiki.archlinux.org/title/PipeWire",
+        "https://docs.pipewire.org/"
+      ]
+    },
+    "wpctl": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "wpctl" },
+      "desc": "WirePlumber 会话管理与音量控制工具",
+      "source": "hyprland.conf / niri/config.kdl",
+      "packages": {
+        "arch": "wireplumber",
+        "debian": "wireplumber",
+        "fedora": "wireplumber",
+        "nixos": "wireplumber"
+      },
+      "requires": ["pipewire"],
+      "prereqs": [
+        "需运行 wireplumber.service（与 pipewire-media-session 互斥）"
+      ],
+      "docs": [
+        "https://pipewire.pages.freedesktop.org/wireplumber/",
+        "https://wiki.archlinux.org/title/WirePlumber"
+      ]
+    },
+    "playerctl": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "playerctl" },
+      "desc": "MPRIS 媒体播放控制命令行工具",
+      "source": "hyprland.conf / niri/config.kdl",
+      "packages": {
+        "arch": "playerctl",
+        "debian": "playerctl",
+        "fedora": "playerctl",
+        "nixos": "playerctl"
+      },
+      "requires": [],
+      "prereqs": [
+        "依赖 D-Bus 会话总线及支持 MPRIS 协议的播放器（如 Firefox、Chrome、mpv+mpv-mpris、Spotify）"
+      ],
+      "docs": [
+        "https://github.com/altdesktop/playerctl",
+        "https://wiki.archlinux.org/title/MPRIS"
+      ]
+    },
+    "brightnessctl": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "brightnessctl" },
+      "desc": "屏幕背光与键盘背光调节工具",
+      "source": "hyprland.conf / niri/config.kdl",
+      "packages": {
+        "arch": "brightnessctl",
+        "debian": "brightnessctl",
+        "fedora": "brightnessctl",
+        "nixos": "brightnessctl"
+      },
+      "requires": [],
+      "prereqs": [
+        "需内核暴露 /sys/class/backlight/* 设备（笔记本屏幕）",
+        "普通用户免 sudo 调节需加入 video 组或依赖 systemd-logind udev 规则"
+      ],
+      "docs": [
+        "https://github.com/Hummer12007/brightnessctl",
+        "https://wiki.archlinux.org/title/Backlight"
+      ]
+    },
+    "fuzzel": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "fuzzel" },
+      "desc": "原生 Wayland 轻量启动器与 dmenu 菜单",
+      "source": "desktop-utils/waybar/fuzzel",
+      "packages": {
+        "arch": "fuzzel",
+        "debian": "fuzzel",
+        "fedora": "fuzzel",
+        "nixos": "fuzzel"
+      },
+      "requires": [],
+      "prereqs": [
+        "需要图标主题（如 Papirus / Adwaita）以展示应用图标"
+      ],
+      "docs": [
+        "https://codeberg.org/dnkl/fuzzel",
+        "https://wiki.archlinux.org/title/Fuzzel"
+      ]
+    },
+    "rofi": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "rofi" },
+      "desc": "Wayland 分类应用启动器（v2.1+ 原生 Wayland）",
+      "source": "desktop-utils/waybar/rofi",
+      "packages": {
+        "arch": "rofi",
+        "debian": "rofi",
+        "fedora": "rofi",
+        "nixos": "rofi"
+      },
+      "requires": ["lua5.4"],
+      "prereqs": [
+        "需支持原生 Wayland 的 rofi（Arch 为 rofi >= 2.0 或 rofi-wayland）",
+        "左侧分类菜单依赖 lua5.4 与 ~/.config/rofi/scripts/rofi-apps-cat"
+      ],
+      "docs": [
+        "https://davatorium.github.io/rofi/",
+        "https://wiki.archlinux.org/title/Rofi"
+      ]
+    },
+    "mako": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "mako" },
+      "desc": "Wayland 轻量桌面通知守护进程",
+      "source": "desktop-utils/mako",
+      "packages": {
+        "arch": "mako",
+        "debian": "mako-notifier",
+        "fedora": "mako",
+        "nixos": "mako"
+      },
+      "requires": ["notify-send"],
+      "prereqs": [
+        "需启用 mako.service 或随合成器启动（勿与 dunst/swaync 同时占用通知总线）"
+      ],
+      "docs": [
+        "https://github.com/emersion/mako",
+        "https://wiki.archlinux.org/title/Mako"
+      ]
+    },
+    "swaybg": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "swaybg" },
+      "desc": "Wayland 静态壁纸守护进程",
+      "source": "desktop-utils/swaybg",
+      "packages": {
+        "arch": "swaybg",
+        "debian": "swaybg",
+        "fedora": "swaybg",
+        "nixos": "swaybg"
+      },
+      "requires": [],
+      "prereqs": [
+        "需确保 swaybg.service 指定的壁纸路径存在，并启用 systemd --user 服务"
+      ],
+      "docs": [
+        "https://github.com/swaywm/swaybg",
+        "https://wiki.archlinux.org/title/List_of_applications/Multimedia#Wallpaper_setters"
+      ]
+    },
+    "swayidle": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "swayidle" },
+      "desc": "Wayland 空闲管理（自动锁屏/息屏）",
+      "source": "desktop-utils/swayidle",
+      "packages": {
+        "arch": "swayidle",
+        "debian": "swayidle",
+        "fedora": "swayidle",
+        "nixos": "swayidle"
+      },
+      "requires": ["swaylock"],
+      "prereqs": [
+        "当前 desktop-utils/swayidle/config 息屏命令使用 niri msg，在 Hyprland 下建议改用 hyprctl dispatch dpms off/on 或 hypridle"
+      ],
+      "docs": [
+        "https://github.com/swaywm/swayidle",
+        "https://wiki.archlinux.org/title/Sway#Idle_configuration"
+      ]
+    },
+    "swaylock": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "swaylock" },
+      "desc": "Wayland 锁屏工具",
+      "source": "desktop-utils/swaylock",
+      "packages": {
+        "arch": "swaylock",
+        "debian": "swaylock",
+        "fedora": "swaylock",
+        "nixos": "swaylock"
+      },
+      "requires": [],
+      "prereqs": [
+        "需有效的 /etc/pam.d/swaylock PAM 配置以正常解锁密码"
+      ],
+      "docs": [
+        "https://github.com/swaywm/swaylock",
+        "https://wiki.archlinux.org/title/Sway#Screen_locker"
+      ]
+    },
+    "gammastep": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "gammastep" },
+      "desc": "护眼色温调节与日出日落昼夜检测",
+      "source": "desktop-utils/gammastep",
+      "packages": {
+        "arch": "gammastep",
+        "debian": "gammastep",
+        "fedora": "gammastep",
+        "nixos": "gammastep"
+      },
+      "requires": [],
+      "prereqs": [
+        "需在 ~/.config/gammastep/config.ini 配置经纬度（manual）或启用 geoclue 定位",
+        "状态栏昼夜主题自动切换依赖 gammastep -p 输出"
+      ],
+      "docs": [
+        "https://gitlab.com/chinstrap/gammastep",
+        "https://wiki.archlinux.org/title/Redshift#Wayland"
+      ]
+    },
+    "udiskie": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "udiskie" },
+      "desc": "可移动磁盘（U 盘）自动挂载守护进程",
+      "source": "desktop-utils/udiskie",
+      "packages": {
+        "arch": "udiskie",
+        "debian": "udiskie",
+        "fedora": "udiskie",
+        "nixos": "udiskie"
+      },
+      "requires": ["notify-send"],
+      "prereqs": [
+        "依赖 udisks2 系统服务与 polkit 权限；托盘图标需安装支持 SNI 的状态栏"
+      ],
+      "docs": [
+        "https://github.com/coldfix/udiskie/wiki",
+        "https://wiki.archlinux.org/title/Udisks#udiskie"
+      ]
+    },
+    "grim": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "grim" },
+      "desc": "Wayland 截图工具",
+      "source": "niri/default.nix / Wayland 工具",
+      "packages": {
+        "arch": "grim",
+        "debian": "grim",
+        "fedora": "grim",
+        "nixos": "grim"
+      },
+      "requires": ["slurp", "wl-copy"],
+      "prereqs": [
+        "依赖合成器支持 wlr-screencopy 协议；区域截图通常搭配 slurp 使用"
+      ],
+      "docs": [
+        "https://sr.ht/~emersion/grim/",
+        "https://wiki.archlinux.org/title/Screen_capture#Wayland"
+      ]
+    },
+    "slurp": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "slurp" },
+      "desc": "Wayland 屏幕选区工具（配合 grim）",
+      "source": "niri/default.nix / Wayland 工具",
+      "packages": {
+        "arch": "slurp",
+        "debian": "slurp",
+        "fedora": "slurp",
+        "nixos": "slurp"
+      },
+      "requires": [],
+      "prereqs": [
+        "常与 grim 组合执行区域截图：grim -g \"$(slurp)\" - | wl-copy"
+      ],
+      "docs": [
+        "https://github.com/emersion/slurp"
+      ]
+    },
+    "wl-copy": {
+      "wms": ["hypr", "niri"],
+      "level": "required",
+      "check": { "type": "bin", "target": "wl-copy" },
+      "desc": "Wayland 剪贴板命令行工具（wl-clipboard）",
+      "source": "niri/default.nix / Wayland 工具",
+      "packages": {
+        "arch": "wl-clipboard",
+        "debian": "wl-clipboard",
+        "fedora": "wl-clipboard",
+        "nixos": "wl-clipboard"
+      },
+      "requires": [],
+      "prereqs": [
+        "依赖 Wayland 合成器支持 wlr-data-control 或标准剪贴板协议"
+      ],
+      "docs": [
+        "https://github.com/bugaevc/wl-clipboard",
+        "https://wiki.archlinux.org/title/Clipboard#Wayland"
+      ]
+    },
+    "nm-connection-editor": {
+      "wms": ["hypr", "niri"],
+      "level": "optional",
+      "check": { "type": "bin", "target": "nm-connection-editor" },
+      "desc": "NetworkManager 网络连接图形管理界面",
+      "source": "状态栏网络模块点击",
+      "packages": {
+        "arch": "nm-connection-editor",
+        "debian": "network-manager-gnome",
+        "fedora": "nm-connection-editor",
+        "nixos": "networkmanagerapplet"
+      },
+      "requires": [],
+      "prereqs": [
+        "需启用 NetworkManager.service（systemctl enable --now NetworkManager）"
+      ],
+      "docs": [
+        "https://wiki.archlinux.org/title/NetworkManager"
+      ]
+    },
+    "notify-send": {
+      "wms": ["hypr", "niri"],
+      "level": "optional",
+      "check": { "type": "bin", "target": "notify-send" },
+      "desc": "桌面通知发送命令（libnotify）",
+      "source": "状态栏脚本与交互提示",
+      "packages": {
+        "arch": "libnotify",
+        "debian": "libnotify-bin",
+        "fedora": "libnotify",
+        "nixos": "libnotify"
+      },
+      "requires": ["mako"],
+      "prereqs": [
+        "需运行通知守护进程（如 mako）接收并渲染桌面通知"
+      ],
+      "docs": [
+        "https://wiki.archlinux.org/title/Desktop_notifications"
+      ]
+    },
+    "xdg-open": {
+      "wms": ["hypr", "niri"],
+      "level": "optional",
+      "check": { "type": "bin", "target": "xdg-open" },
+      "desc": "按 MIME 类型调用默认程序打开文件/链接",
+      "source": "状态栏 USB / 日历链接点击",
+      "packages": {
+        "arch": "xdg-utils",
+        "debian": "xdg-utils",
+        "fedora": "xdg-utils",
+        "nixos": "xdg-utils"
+      },
+      "requires": [],
+      "prereqs": [
+        "默认应用映射由 ~/.config/mimeapps.list 控制，可用 xdg-mime 查询/设置"
+      ],
+      "docs": [
+        "https://wiki.archlinux.org/title/Xdg-utils",
+        "https://wiki.archlinux.org/title/XDG_MIME_Applications"
+      ]
+    }
+  }
+}
