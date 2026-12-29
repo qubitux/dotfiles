@@ -8,7 +8,7 @@
 set -euo pipefail
 
 LOCAL_BIN="$HOME/.local/bin"
-WAYBAR_SRC={{ joinPath .chezmoi.workingTree "waybar/src" | quote }}
+WAYBAR_SRC={{ joinPath .chezmoi.workingTree "desktop-utils/waybar/src" | quote }}
 SYSTEMD_ENABLED={{ if .systemd }}1{{ else }}0{{ end }}
 
 case ":${PATH:-}:" in
