@@ -1,0 +1,216 @@
+# ==============================================================================
+# Noctalia V5 Shell 声明式配置
+# 部署目标: ~/.config/noctalia/config.toml (symlink)
+# 说明:
+#   - 手写配置放本文件，Noctalia 永不改写
+#   - 通过 GUI 设置面板做的修改会写入 ~/.local/state/noctalia/settings.toml（优先级更高）
+# ==============================================================================
+
+[shell]
+font_family = "JetBrainsMonoNerdFont"
+polkit_agent = true
+settings_show_advanced = true
+
+[shell.panel]
+control_center_placement = "floating"
+control_center_position = "top_right"
+session_placement = "floating"
+session_position = "center"
+transparency_mode = "soft"
+wallpaper_placement = "floating"
+wallpaper_position = "center"
+
+[[shell.session.actions]]
+action = "lock"
+countdown_seconds = 0.0
+enabled = true
+shortcut = "1"
+variant = "default"
+
+[[shell.session.actions]]
+action = "logout"
+countdown_seconds = 0.0
+enabled = true
+shortcut = "2"
+variant = "default"
+
+[[shell.session.actions]]
+action = "lock_and_suspend"
+countdown_seconds = 0.0
+enabled = true
+shortcut = "3"
+variant = "default"
+
+[[shell.session.actions]]
+action = "reboot"
+countdown_seconds = 0.0
+enabled = true
+shortcut = "4"
+variant = "default"
+
+[[shell.session.actions]]
+action = "shutdown"
+countdown_seconds = 0.0
+enabled = true
+shortcut = "5"
+variant = "destructive"
+
+# ------------------------------------------------------------------------------
+# 主题与 GTK3 / GTK4 动态配色同步
+# ------------------------------------------------------------------------------
+[theme]
+# "dark" | "light" | "auto"
+mode = "dark"
+# "wallpaper"（壁纸动态取色）| "builtin"（内置配色方案）
+source = "wallpaper"
+builtin = "Catppuccin"
+wallpaper_scheme = "m3-content"
+
+[theme.templates]
+# 启用 Noctalia 内置模板，自动生成 ~/.config/gtk-{3.0,4.0}/noctalia.css
+# 并通过内置 apply.sh 注入 @import 到 gtk.css、经 gsettings 切换 adw-gtk3(-dark)
+enable_builtin_templates = true
+builtin_ids = [
+    "gtk3",
+    "gtk4",
+]
+# 如需让终端/Qt 也随壁纸同步，可按需加入 "kitty"、"qt"
+community_ids = []
+
+# ------------------------------------------------------------------------------
+# 顶部状态栏（三段式胶囊布局）
+# ------------------------------------------------------------------------------
+[bar]
+order = ["bar"]
+
+[bar.bar]
+enabled = true
+background_opacity = 0.0
+border_width = 0.0
+capsule = true
+capsule_border = "outline_variant"
+capsule_foreground = "secondary"
+capsule_opacity = 0.80
+capsule_padding = 10.0
+capsule_radius = 80
+font_family = "JetBrainsMono Nerd Font"
+font_weight = 600
+margin_ends = 12
+margin_edge = 8
+panel_overlap = 10
+scale = 1.0
+shadow = false
+thickness = 34
+start = ["launcher", "workspaces", "media"]
+center = ["clock"]
+end = ["org_todo", "tray", "volume", "battery", "notifications", "session"]
+
+# ------------------------------------------------------------------------------
+# 底部 Dock 与视觉细节
+# ------------------------------------------------------------------------------
+[dock]
+enabled = true
+auto_hide = false
+smart_auto_hide = true
+reserve_space = false
+margin_edge = 10
+radius = 18
+show_dots = true
+
+[backdrop]
+blur_intensity = 0.65
+tint_intensity = 0.0
+
+[osd]
+background_opacity = 0.85
+offset_y = 20
+position = "bottom_center"
+scale = 0.9
+
+[audio]
+enable_overdrive = false
+
+[brightness]
+enable_ddcutil = false
+
+[nightlight]
+enabled = false
+temperature_day = 6500
+temperature_night = 4500
+
+# ------------------------------------------------------------------------------
+# 壁纸与空闲锁屏
+# ------------------------------------------------------------------------------
+[wallpaper]
+directory = "~/Pictures/Wallpapers"
+fill_mode = "crop"
+
+# 若希望继续由外部 swayidle + swaylock 接管，可将下方 enabled 全部设为 false
+[idle]
+behavior_order = ["lock", "screen-off", "lock-and-suspend"]
+
+[idle.behavior.lock]
+action = "lock"
+enabled = true
+timeout = 600.0
+
+[idle.behavior.screen-off]
+action = "screen_off"
+enabled = true
+timeout = 660.0
+
+[idle.behavior.lock-and-suspend]
+action = "lock_and_suspend"
+enabled = false
+timeout = 1800.0
+
+# ------------------------------------------------------------------------------
+# 部件细节设置
+# ------------------------------------------------------------------------------
+[widget.clock]
+format = "{:%m/%d %a %H:%M}"
+
+[widget.media]
+hide_when_no_media = true
+max_length = 160
+
+[widget.tray]
+detached_panel = true
+drawer = true
+
+# ------------------------------------------------------------------------------
+# 本地插件源与启用列表
+# ------------------------------------------------------------------------------
+[plugins]
+auto_update = "all"
+enabled = [
+    "local/org-todo",
+]
+
+[[plugins.source]]
+enabled = true
+kind = "git"
+name = "official"
+location = "https://github.com/noctalia-dev/official-plugins"
+
+[[plugins.source]]
+enabled = true
+kind = "git"
+name = "community"
+location = "https://github.com/noctalia-dev/community-plugins"
+
+[[plugins.source]]
+enabled = true
+kind = "path"
+name = "local"
+location = "~/dotfiles/desktop-utils/shell/noctalia/plugins"
+
+[widget.org_todo]
+type = "local/org-todo:bar"
+
+[plugin_settings."local/org-todo"]
+file_path = "~/org/inbox.org"
+format = "auto"
+default_capture = "todo"
+editor_cmd = "kitty -e nvim"
+refresh_interval = 5
