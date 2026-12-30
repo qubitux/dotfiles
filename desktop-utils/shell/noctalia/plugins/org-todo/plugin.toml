@@ -1,0 +1,80 @@
+id = "local/org-todo"
+name = "Org & Markdown TODO"
+description = "Quick capture for ideas and TODOs synced directly with local .org or .md files"
+version = "0.1.0"
+plugin_api = 22
+author = "local"
+
+[[setting]]
+key = "file_path"
+type = "string"
+label_key = "settings.file_path.label"
+description_key = "settings.file_path.description"
+default = "~/org/inbox.org"
+
+[[setting]]
+key = "format"
+type = "select"
+label_key = "settings.format.label"
+description_key = "settings.format.description"
+default = "auto"
+
+[[setting.options]]
+value = "auto"
+label_key = "settings.format.auto"
+
+[[setting.options]]
+value = "org"
+label_key = "settings.format.org"
+
+[[setting.options]]
+value = "md"
+label_key = "settings.format.md"
+
+[[setting]]
+key = "default_capture"
+type = "select"
+label_key = "settings.default_capture.label"
+description_key = "settings.default_capture.description"
+default = "todo"
+
+[[setting.options]]
+value = "todo"
+label_key = "settings.default_capture.todo"
+
+[[setting.options]]
+value = "idea"
+label_key = "settings.default_capture.idea"
+
+[[setting]]
+key = "editor_cmd"
+type = "string"
+label_key = "settings.editor_cmd.label"
+description_key = "settings.editor_cmd.description"
+default = "kitty -e nvim"
+
+[[setting]]
+key = "refresh_interval"
+type = "int"
+label_key = "settings.refresh_interval.label"
+description_key = "settings.refresh_interval.description"
+default = 5
+min = 2
+max = 120
+
+[[widget]]
+id = "bar"
+entry = "widget.luau"
+
+[widget.actions]
+left = "panel-toggle local/org-todo:main"
+
+[[panel]]
+id = "main"
+entry = "panel.luau"
+width = 460
+height = 560
+placement = "floating"
+position = "top_right"
+keyboard_focus = "exclusive"
+dismiss_on_outside_click = true

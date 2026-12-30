@@ -1,0 +1,17 @@
+{
+  "settings.file_path.label": "笔记 / TODO 文件路径",
+  "settings.file_path.description": "本地 .org 或 .md 文件路径（支持 ~ 展开）",
+  "settings.format.label": "文件格式",
+  "settings.format.description": "按后缀自动识别（.org / .md）或强制指定格式",
+  "settings.format.auto": "自动识别（按后缀）",
+  "settings.format.org": "Org-mode (.org)",
+  "settings.format.md": "Markdown (.md)",
+  "settings.default_capture.label": "默认快速录入类型",
+  "settings.default_capture.description": "输入框直接回车默认记为 TODO 还是灵感（可用前缀 't ' 或 'i ' 临时覆盖）",
+  "settings.default_capture.todo": "TODO 待办",
+  "settings.default_capture.idea": "灵感随记",
+  "settings.editor_cmd.label": "外部编辑器命令",
+  "settings.editor_cmd.description": "点击“编辑文件”时执行的命令（如 'kitty -e nvim' 或 'emacsclient -c -n'）",
+  "settings.refresh_interval.label": "顶栏刷新间隔（秒）",
+  "settings.refresh_interval.description": "顶栏组件定期重读文件以同步 Emacs/Neovim 外部改动的间隔"
+}
