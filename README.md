@@ -17,20 +17,15 @@
 | `editor-tools` | `nvim` | `editor-tools/nvim/` | `~/.config/nvim` | symlink | LazyVim 配置（`git subtree`） |
 | `editor-tools` | `doom` | `editor-tools/doom/` | `~/.config/doom` | symlink | Doom Emacs 配置（`git subtree`，默认） |
 | `editor-tools` | `emacs` | `editor-tools/emacs/{init.el,lisp,snippets}` | `~/.emacs.d/*` | symlink | 原生 Emacs 配置（`git subtree`，与 `doom` 互斥） |
+| `editor-tools` | `fcitx5` | `editor-tools/fcitx5/{config,profile,conf,environment.d}` | `~/.config/fcitx5/*`, `~/.config/environment.d/fcitx5.conf` | symlink | Fcitx5 输入法配置（双拼/Mozc/自然码/Rime 与环境变量） |
 | `terminal-emulator` | `kitty` | `terminal-emulator/kitty/{kitty.conf,Gruvbox Dark Soft.conf}` | `~/.config/kitty/*` | symlink | Kitty 终端与主题 |
 | `terminal-emulator` | `wezterm` | `terminal-emulator/wezterm/wezterm.lua` | `~/.wezterm.lua` | copy | WezTerm 跨平台终端配置（Linux / macOS / Windows） |
 | `windows-manager` | `niri` | `windows-manager/niri/niri/{config.kdl,dms}` | `~/.config/niri/*` | symlink | Niri 合成器配置（`git subtree`） |
-| `windows-manager` | `hypr` | `windows-manager/hypr/hyprland.conf` | `~/.config/hypr/hyprland.conf` | symlink | Hyprland 配置 |
-| `desktop-utils` | `waybar` | `desktop-utils/waybar/{config,config-autohide.json,style.css,menus,calendar,tray,workspaces,themes,scripts}` | `~/.config/waybar/*`, `~/.local/state/waybar/theme.css` | symlink / create | Waybar 状态栏、C11 日历/托盘溢出/工作区/自动隐藏配置、昼夜主题初始状态 |
-| `desktop-utils` | `quickshell` | `desktop-utils/quickshell/` | `~/.config/quickshell` | symlink | Quickshell 琉璃状态栏（复刻 Waybar 三段式布局、Hyprland 工作区、昼夜主题与弹窗） |
-| `desktop-utils` | `rofi` | `desktop-utils/waybar/rofi/{config.rasi,launcher.rasi,scripts}` | `~/.config/rofi/*`, `~/.local/state/waybar/rofi-theme.rasi` | symlink / create | Rofi 原生 Wayland 启动器与 Lua 分类引擎 |
-| `desktop-utils` | `fuzzel` | `desktop-utils/waybar/fuzzel/fuzzel.ini` | `~/.config/fuzzel/fuzzel.ini`, `~/.local/state/waybar/fuzzel-theme.ini` | symlink / create | Fuzzel 轻量启动器 |
-| `desktop-utils` | `mako` | `desktop-utils/mako/config` | `~/.config/mako/config` | symlink | Mako 通知配置 |
-| `desktop-utils` | `swayidle` | `desktop-utils/swayidle/config` | `~/.config/swayidle/config` | symlink | Swayidle 空闲策略 |
-| `desktop-utils` | `swaylock` | `desktop-utils/swaylock/config` | `~/.config/swaylock/config` | symlink | Swaylock 锁屏配置 |
-| `desktop-utils` | `udiskie` | `desktop-utils/udiskie/config.yml` | `~/.config/udiskie/config.yml` | symlink | Udiskie 自动挂载配置 |
-| `desktop-utils` | `gammastep` | `desktop-utils/gammastep/config.ini` | `~/.config/gammastep/config.ini` | symlink | Gammastep 护眼色温配置 |
-| `desktop-utils` | `systemd` | `desktop-utils/{gammastep,mako,swaybg,swayidle,udiskie,waybar/services}/*.{service,timer}` | `~/.config/systemd/user/*` | symlink | 跨平台 systemd 用户服务与昼夜主题定时器 |
+| `windows-manager` | `hypr` | `windows-manager/hypr/{hyprland.lua,hyprland.conf}` | `~/.config/hypr/{hyprland.lua,hyprland.conf}` | symlink | Hyprland 配置（`hyprland.lua` 用于 v0.57+，`hyprland.conf` 保留旧版兼容） |
+| `desktop-utils` | `noctalia` | `desktop-utils/shell/noctalia/{config.toml,gtk-3.0/settings.ini,gtk-4.0/settings.ini}` | `~/.config/noctalia/config.toml`, `~/.config/gtk-{3.0,4.0}/settings.ini` | symlink / create | Noctalia V5 桌面外壳配置与 GTK3/GTK4 动态主题基线（`shell = "noctalia"`，默认） |
+| `desktop-utils` | `quickshell` | `desktop-utils/shell/quickshell/` | `~/.config/quickshell` | symlink | Quickshell 琉璃状态栏（`shell = "quickshell"`，与 `noctalia`/`waybar` 互斥） |
+| `desktop-utils` | `waybar` 套件 | `desktop-utils/{waybar,mako,swaybg,swayidle,swaylock,udiskie,gammastep}` | `~/.config/{waybar,rofi,fuzzel,mako,swayidle,swaylock,udiskie,gammastep}`, `~/.local/state/waybar/*`, `~/.config/systemd/user/*` | symlink / create | 传统 Waybar 散装桌面套件与 systemd 服务（仅 `shell = "waybar"` 时启用，默认不部署/不编译） |
+| `desktop-utils` | `desktop-shell` | `home/dot_local/bin/executable_desktop-shell.tmpl` | `~/.local/bin/desktop-shell` | template | 统一桌面外壳启动入口，由 Hyprland 与 Niri 共用，保证单壳互斥生效 |
 
 > `home/` 目录仅存放 `chezmoi` 源配置（[`.chezmoi.toml.tmpl`](home/.chezmoi.toml.tmpl)、[`.chezmoidata.toml`](home/.chezmoidata.toml)、[`.chezmoiignore`](home/.chezmoiignore)）与声明式映射模板，`scripts/` 存放仓库维护脚本，真实配置文件按分类存放在顶层对应分类目录中。
 
@@ -51,7 +46,8 @@ chezmoi init <your-repo-url>
 - `profile`：`full`（CLI + 桌面）/ `cli`（终端与编辑器）/ `minimal`（仅 Git + WezTerm）
 - `emacs`：`doom` / `emacs` / `none`（`doom` 与原生 `emacs` 互斥）
 - `desktop`：是否启用 Linux Wayland 桌面与 Kitty 配置
-- `systemd`：是否启用 systemd 用户服务
+- `shell`：`noctalia`（默认）/ `quickshell` / `waybar` / `none`（四者互斥，仅选中的外壳会被部署并由 `~/.local/bin/desktop-shell` 启动；`desktop-utils/` 下除 `shell/` 外的所有传统散装组件仅在 `shell = "waybar"` 时启用）
+- `systemd`：是否启用 Waybar 套件的 systemd 用户服务（仅 `shell = "waybar"` 时生效）
 - `wezterm`：是否部署 `~/.wezterm.lua`
 
 ### 2. 日常管理命令

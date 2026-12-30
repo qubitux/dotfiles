@@ -1,20 +1,87 @@
-{{- if and (eq .chezmoi.os "linux") (eq .profile "full") .desktop -}}
+{{- if and (eq .chezmoi.os "linux") (eq .profile "full") .desktop (ne .shell "none") -}}
 #!/usr/bin/env bash
-# chezmoi post-apply 钩子：
-# 1. 在依赖齐全时自动编译安装 Waybar C11 工具（waybar-calendar-panel、waybar-autohide、waybar-tray-panel、waybar-workspaces-panel）到 ~/.local/bin
-# 2. 同步 systemd --user 配置与当前会话 PATH（若已启用 systemd 模块）
-# 3. 检测 Waybar / Niri 桌面运行与编译依赖，缺失无法自动安装的系统包时给出明确提醒与安装命令
+# chezmoi post-apply 钩子（按当前 shell = {{ .shell }} 定向检查）：
+# - shell=noctalia  : 仅检查 noctalia 与 adw-gtk-theme，不编译/不提示 waybar 套件
+# - shell=quickshell: 仅检查 quickshell
+# - shell=waybar    : 自动编译 Waybar C11 工具、同步 systemd --user、检查 waybar 全套依赖
 
 set -euo pipefail
 
 LOCAL_BIN="$HOME/.local/bin"
-WAYBAR_SRC={{ joinPath .chezmoi.workingTree "desktop-utils/waybar/src" | quote }}
-SYSTEMD_ENABLED={{ if .systemd }}1{{ else }}0{{ end }}
 
 case ":${PATH:-}:" in
     *":$LOCAL_BIN:"*) ;;
     *) export PATH="$LOCAL_BIN:${PATH:-/usr/local/bin:/usr/bin:/bin}" ;;
 esac
+
+# 识别发行版以生成对应安装命令
+distro="other"
+if [[ -r /etc/os-release ]]; then
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    id_all="${ID:-} ${ID_LIKE:-}"
+    case " $id_all " in
+        *" nixos "*) distro="nixos" ;;
+        *" arch "*|*" endeavouros "*|*" manjaro "*|*" cachyos "*) distro="arch" ;;
+        *" debian "*|*" ubuntu "*) distro="debian" ;;
+        *" fedora "*) distro="fedora" ;;
+    esac
+fi
+{{- if eq .shell "noctalia" }}
+
+# ---- Noctalia 依赖检查（零 Waybar / mako / swaybg 依赖） ----
+missing_noctalia=()
+command -v noctalia >/dev/null 2>&1 || missing_noctalia+=("noctalia")
+if [[ ! -d /usr/share/themes/adw-gtk3 && ! -d /usr/share/themes/adw-gtk3-dark && ! -d "$HOME/.local/share/themes/adw-gtk3" && ! -d "$HOME/.local/share/themes/adw-gtk3-dark" ]]; then
+    missing_noctalia+=("adw-gtk-theme")
+fi
+
+if (( ${#missing_noctalia[@]} == 0 )); then
+    exit 0
+fi
+
+printf '\n============================================================\n' >&2
+printf '[dotfiles] 当前 shell=noctalia，检测到缺失依赖（不会自动执行 sudo）\n' >&2
+printf '============================================================\n' >&2
+printf '  - 缺失组件: %s\n' "${missing_noctalia[*]}" >&2
+case "$distro" in
+    arch)
+        printf '  推荐安装:\n    sudo pacman -S --needed %s\n' "${missing_noctalia[*]}" >&2
+        ;;
+    nixos)
+        printf '  NixOS 请在 nixos-config / home-manager 中声明 noctalia 与 adw-gtk3。\n' >&2
+        ;;
+    *)
+        printf '  请通过系统包管理器安装: %s\n' "${missing_noctalia[*]}" >&2
+        ;;
+esac
+printf '============================================================\n\n' >&2
+{{- else if eq .shell "quickshell" }}
+
+# ---- Quickshell 依赖检查 ----
+if command -v quickshell >/dev/null 2>&1 || command -v qs >/dev/null 2>&1; then
+    exit 0
+fi
+
+printf '\n============================================================\n' >&2
+printf '[dotfiles] 当前 shell=quickshell，未检测到 quickshell\n' >&2
+printf '============================================================\n' >&2
+case "$distro" in
+    arch)
+        printf '  推荐安装:\n    sudo pacman -S --needed quickshell\n' >&2
+        ;;
+    nixos)
+        printf '  NixOS 请在 nixos-config / home-manager 中声明 quickshell。\n' >&2
+        ;;
+    *)
+        printf '  请通过系统包管理器安装 quickshell。\n' >&2
+        ;;
+esac
+printf '============================================================\n\n' >&2
+{{- else if eq .shell "waybar" }}
+
+WAYBAR_SRC={{ joinPath .chezmoi.workingTree "desktop-utils/waybar/src" | quote }}
+SYSTEMD_ENABLED={{ if .systemd }}1{{ else }}0{{ end }}
 
 # ---- 1. 自动编译安装 Waybar C11 辅助工具 ----
 need_build=0
@@ -122,7 +189,7 @@ if (( SYSTEMD_ENABLED == 1 )) && command -v systemctl >/dev/null 2>&1; then
     fi
 fi
 
-# ---- 3. 检测桌面运行依赖与 C11 编译依赖，缺失时提醒 ----
+# ---- 3. 检测 Waybar 散装桌面依赖与 C11 编译依赖，缺失时提醒 ----
 has_lua54() {
     local bin ver
     for bin in rofi-lua lua5.4 lua54 lua; do
@@ -149,20 +216,6 @@ done
 
 if (( ${#missing_core[@]} == 0 && ${#missing_build[@]} == 0 && ${#missing_opt[@]} == 0 )); then
     exit 0
-fi
-
-# 识别发行版以生成对应安装命令
-distro="other"
-if [[ -r /etc/os-release ]]; then
-    # shellcheck disable=SC1091
-    . /etc/os-release
-    id_all="${ID:-} ${ID_LIKE:-}"
-    case " $id_all " in
-        *" nixos "*) distro="nixos" ;;
-        *" arch "*|*" endeavouros "*|*" manjaro "*|*" cachyos "*) distro="arch" ;;
-        *" debian "*|*" ubuntu "*) distro="debian" ;;
-        *" fedora "*) distro="fedora" ;;
-    esac
 fi
 
 map_pkg() {
@@ -229,11 +282,11 @@ dedup_pkgs() {
 }
 
 printf '\n============================================================\n' >&2
-printf '[dotfiles] 检测到缺失的系统依赖（dotfiles 不会自动执行 sudo 安装）\n' >&2
+printf '[dotfiles] 当前 shell=waybar，检测到缺失依赖（不会自动执行 sudo）\n' >&2
 printf '============================================================\n' >&2
 
 if ! command -v waybar >/dev/null 2>&1; then
-    printf '  ! 未检测到 waybar：Niri 登录后状态栏不会显示。\n' >&2
+    printf '  ! 未检测到 waybar：登录后状态栏不会显示。\n' >&2
 fi
 
 if (( ${#missing_core[@]} > 0 )); then
@@ -305,7 +358,8 @@ case "$distro" in
 esac
 
 if (( ${#missing_build[@]} > 0 )); then
-    printf '\n  安装完成后重新运行 `chezmoi apply`，将自动编译安装 waybar-calendar-panel、waybar-autohide 与 waybar-tray-panel 到 ~/.local/bin。\n' >&2
+    printf '\n  安装完成后重新运行 `chezmoi apply`，将自动编译安装 waybar-calendar-panel、waybar-autohide、waybar-tray-panel 与 waybar-workspaces-panel 到 ~/.local/bin。\n' >&2
 fi
 printf '============================================================\n\n' >&2
+{{- end -}}
 {{- end -}}

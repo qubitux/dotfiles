@@ -4,6 +4,7 @@
     "hypr": {
       "label": "Hyprland",
       "config_files": [
+        "windows-manager/hypr/hyprland.lua",
         "windows-manager/hypr/hyprland.conf"
       ],
       "docs": [
@@ -268,12 +269,34 @@
         "https://wiki.archlinux.org/title/XDG_Desktop_Portal"
       ]
     },
-    "waybar": {
+    "noctalia": {
       "wms": ["hypr", "niri"],
       "level": "required",
+      "check": { "type": "bin", "target": "noctalia" },
+      "desc": "Noctalia V5 一体化 Wayland 桌面外壳（默认 shell）",
+      "source": "desktop-utils/shell/noctalia",
+      "packages": {
+        "arch": "noctalia",
+        "debian": "noctalia",
+        "fedora": "noctalia",
+        "nixos": "noctalia"
+      },
+      "requires": ["xdg-desktop-portal"],
+      "prereqs": [
+        "配合 GTK3/GTK4 动态主题建议同时安装 adw-gtk-theme（Arch: sudo pacman -S adw-gtk-theme）",
+        "不要全局导出硬编码的 GTK_THEME 环境变量，否则会覆盖 gsettings 动态深浅切换"
+      ],
+      "docs": [
+        "https://noctalia.dev/",
+        "https://github.com/noctalia-dev/noctalia"
+      ]
+    },
+    "waybar": {
+      "wms": ["hypr", "niri"],
+      "level": "optional",
       "check": { "type": "bin", "target": "waybar" },
-      "desc": "Waybar 状态栏（desktop-utils/waybar，Wayland 通用）",
-      "source": "desktop-utils/waybar / niri/config.kdl",
+      "desc": "Waybar 状态栏（仅 shell=waybar 时使用）",
+      "source": "desktop-utils/waybar",
       "packages": {
         "arch": "waybar",
         "debian": "waybar",
@@ -292,7 +315,7 @@
     },
     "lua5.4": {
       "wms": ["hypr", "niri"],
-      "level": "required",
+      "level": "optional",
       "check": { "type": "lua54", "target": "lua5.4" },
       "desc": "Rofi 分类应用启动器脚本引擎（rofi-apps-cat.lua）",
       "source": "desktop-utils/waybar/rofi (分类菜单)",
@@ -482,7 +505,7 @@
     },
     "fuzzel": {
       "wms": ["hypr", "niri"],
-      "level": "required",
+      "level": "optional",
       "check": { "type": "bin", "target": "fuzzel" },
       "desc": "原生 Wayland 轻量启动器与 dmenu 菜单",
       "source": "desktop-utils/waybar/fuzzel",
@@ -503,7 +526,7 @@
     },
     "rofi": {
       "wms": ["hypr", "niri"],
-      "level": "required",
+      "level": "optional",
       "check": { "type": "bin", "target": "rofi" },
       "desc": "Wayland 分类应用启动器（v2.1+ 原生 Wayland）",
       "source": "desktop-utils/waybar/rofi",
@@ -525,7 +548,7 @@
     },
     "mako": {
       "wms": ["hypr", "niri"],
-      "level": "required",
+      "level": "optional",
       "check": { "type": "bin", "target": "mako" },
       "desc": "Wayland 轻量桌面通知守护进程",
       "source": "desktop-utils/mako",
@@ -546,7 +569,7 @@
     },
     "swaybg": {
       "wms": ["hypr", "niri"],
-      "level": "required",
+      "level": "optional",
       "check": { "type": "bin", "target": "swaybg" },
       "desc": "Wayland 静态壁纸守护进程",
       "source": "desktop-utils/swaybg",
@@ -567,7 +590,7 @@
     },
     "swayidle": {
       "wms": ["hypr", "niri"],
-      "level": "required",
+      "level": "optional",
       "check": { "type": "bin", "target": "swayidle" },
       "desc": "Wayland 空闲管理（自动锁屏/息屏）",
       "source": "desktop-utils/swayidle",
@@ -588,7 +611,7 @@
     },
     "swaylock": {
       "wms": ["hypr", "niri"],
-      "level": "required",
+      "level": "optional",
       "check": { "type": "bin", "target": "swaylock" },
       "desc": "Wayland 锁屏工具",
       "source": "desktop-utils/swaylock",
@@ -609,7 +632,7 @@
     },
     "gammastep": {
       "wms": ["hypr", "niri"],
-      "level": "required",
+      "level": "optional",
       "check": { "type": "bin", "target": "gammastep" },
       "desc": "护眼色温调节与日出日落昼夜检测",
       "source": "desktop-utils/gammastep",
@@ -631,7 +654,7 @@
     },
     "udiskie": {
       "wms": ["hypr", "niri"],
-      "level": "required",
+      "level": "optional",
       "check": { "type": "bin", "target": "udiskie" },
       "desc": "可移动磁盘（U 盘）自动挂载守护进程",
       "source": "desktop-utils/udiskie",

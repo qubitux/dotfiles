@@ -26,16 +26,24 @@
 {{- if or (ne .chezmoi.os "linux") (ne .profile "full") (not .desktop) }}
 .config/environment.d
 .config/environment.d/**
+.config/fcitx5
+.config/fcitx5/**
 .config/kitty
 .config/kitty/**
 .config/niri
 .config/niri/**
 .config/hypr
 .config/hypr/**
-.config/waybar
-.config/waybar/**
+.config/noctalia
+.config/noctalia/**
+.config/gtk-3.0
+.config/gtk-3.0/**
+.config/gtk-4.0
+.config/gtk-4.0/**
 .config/quickshell
 .config/quickshell/**
+.config/waybar
+.config/waybar/**
 .config/rofi
 .config/rofi/**
 .config/fuzzel
@@ -54,7 +62,42 @@
 .local/**
 {{- end }}
 
-{{- if or (ne .chezmoi.os "linux") (not .systemd) }}
+{{- if ne .shell "noctalia" }}
+.config/noctalia
+.config/noctalia/**
+.config/gtk-3.0
+.config/gtk-3.0/**
+.config/gtk-4.0
+.config/gtk-4.0/**
+{{- end }}
+
+{{- if ne .shell "quickshell" }}
+.config/quickshell
+.config/quickshell/**
+{{- end }}
+
+{{- if ne .shell "waybar" }}
+.config/waybar
+.config/waybar/**
+.config/rofi
+.config/rofi/**
+.config/fuzzel
+.config/fuzzel/**
+.config/mako
+.config/mako/**
+.config/swayidle
+.config/swayidle/**
+.config/swaylock
+.config/swaylock/**
+.config/udiskie
+.config/udiskie/**
+.config/gammastep
+.config/gammastep/**
+.local/state/waybar
+.local/state/waybar/**
+{{- end }}
+
+{{- if or (ne .chezmoi.os "linux") (not .systemd) (ne .shell "waybar") }}
 .config/systemd
 .config/systemd/**
 {{- end }}

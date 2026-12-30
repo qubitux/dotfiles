@@ -2,5 +2,6 @@
 profile = "full"
 emacs = "doom"
 desktop = true
+shell = "noctalia"
 systemd = false
 wezterm = true

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# 由 chezmoi 根据当前 `shell` 开关自动生成，确保同一时间仅启动唯一桌面外壳。
+# 当前选择: {{ .shell }}
+
+set -euo pipefail
+
+{{- if eq .shell "noctalia" }}
+exec noctalia "$@"
+{{- else if eq .shell "quickshell" }}
+exec quickshell "$@"
+{{- else if eq .shell "waybar" }}
+exec waybar "$@"
+{{- else }}
+exit 0
+{{- end }}
